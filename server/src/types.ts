@@ -1,8 +1,9 @@
 // Shared type definitions for Market Masters game
 
 export type GameLevel = 1 | 2 | 3;
-export type BikeType = 'mountain' | 'eAssist' | 'carbon' | 'electric';
-export type EventType = 'laborStrike' | 'materialPriceIncrease' | 'demandSpike';
+export type ServiceLineType = 'brand' | 'digital' | 'social' | 'content';
+export type ClientType = 'enterprise' | 'midmarket' | 'startup' | 'nonprofit';
+export type EventType = 'talentPoaching' | 'viralTrend' | 'budgetCuts' | 'aiTools' | 'industryAward' | 'keyDeparture' | 'referralSurge';
 
 export interface GameConfig {
   gameId: string;
@@ -18,97 +19,65 @@ export interface GameConfig {
   };
 }
 
-export interface BikeInput {
-  type: BikeType;
-  listPrice: number;
-  discount: number;
-  requestedProduction: number;
-  cost: number;
+export interface PitchInput {
+  opportunityId: string;
+  clientName: string;
+  clientType: ClientType;
+  serviceLine: ServiceLineType;
+  budget: number;
+  discount: number;  // 0-30%
+  complexity: 'low' | 'medium' | 'high';
+  deadline: 'standard' | 'urgent';
+}
+
+export interface ClientOpportunity {
+  id: string;
+  clientName: string;
+  clientType: ClientType;
+  serviceLine: ServiceLineType;
+  serviceIcon: string;
+  clientIcon: string;
+  budget: number;
+  complexity: 'low' | 'medium' | 'high';
+  deadline: 'standard' | 'urgent';
 }
 
 export interface TeamInputs {
-  marketingExpensePercent: number;
-  bikes: BikeInput[];
-  productionEfficiencyInvestment: number;
-  productionShifts: 1 | 2 | 3;
-  newFactoryInvestment: number;
-  salesHeadcount: number;
-  innovationInvestment: number;
-  itInvestment: number;
-  debtRequested: number;
-  debtPaidOff: number;
+  pitches: PitchInput[];
+  qualityLevel: 'economy' | 'standard' | 'premium';
+  freelancerBudget: number;         // $0-100k
+  toolsInvestment: number;          // $0-50k
+  trainingInvestment: number;       // $0-40k
+  marketingSpend: number;           // $0-60k (business development)
+  wellbeingInvestment: number;      // $0-50k
+  hiringDecision: 'none' | 'hire' | 'layoff';
+  hireCount: number;
+  layoffCount: number;
+  processImprovement: boolean;
 }
 
-export interface IncomeStatement {
+export interface QuarterlyResults {
   quarter: number;
-  grossRevenue: number;
-  netRevenue: number;
-  directMaterialCost: number;
-  factory1DirectLaborCost: number;
-  factory2DirectLaborCost: number;
-  grossProfit: number;
-  grossProfitMargin: number;
-  rdExpenses: number;
-  sellingCosts: number;
-  gaExpenses: number;
-  productionEfficiencyExpense: number;
-  totalOperatingExpenses: number;
-  operatingIncome: number;
-  operatingMargin: number;
-  itExpenses: number;
-  warrantLiability: number;
-  ebit: number;
-  interestExpense: number;
-  incomeTaxExpense: number;
-  netIncome: number;
-  netIncomeMargin: number;
-  unitsSold: {
-    mountain: number;
-    eAssist: number;
-    carbon: number;
-    electric: number;
-    total: number;
-  };
+  revenue: number;
+  costs: number;
+  profit: number;
+  clientsWon: number;
+  clientsLost: number;
+  hoursDelivered: number;
+  utilizationRate: number;
 }
 
-export interface BalanceSheet {
+export interface AgencyMetrics {
   quarter: number;
   cash: number;
-  accountsReceivable: number;
-  inventory: number;
-  totalCurrentAssets: number;
-  ppe: number;
-  totalAssets: number;
-  accountsPayable: number;
-  accruedWagesBonus: number;
-  convertibleLoan: number;
-  shortTermDebt: number;
-  totalLiabilities: number;
-  inventoryByType: {
-    mountain: number;
-    eAssist: number;
-    carbon: number;
-    electric: number;
-  };
-}
-
-export interface CashFlowStatement {
-  quarter: number;
-  ebit: number;
-  depreciationAmortization: number;
-  provisionForLosses: number;
-  changeInAR: number;
-  changeInInventory: number;
-  changeInAP: number;
-  warrantyExpenses: number;
-  interestPaid: number;
-  incomeTaxesPaid: number;
-  netCashFromOperations: number;
-  borrowing: number;
-  loanRepayment: number;
-  netCashFromFinancing: number;
-  netCashIncrease: number;
-  cashAtEndOfQuarter: number;
+  reputation: number;       // 0-100
+  staff: number;
+  burnout: number;          // 0-100
+  techLevel: number;        // 1-5
+  trainingLevel: number;    // 1-5
+  processLevel: number;     // 1-5
+  marketPresence: number;   // 0-100
+  activeClients: number;
 }
 
 export interface GameEvent {
@@ -133,22 +102,46 @@ export interface Notification {
 
 export interface TeamState {
   teamId: string;
-  companyName: string;
+  companyName: string;      // "Agency Name"
   quarter: number;
-  level: GameLevel;  // ← ADD THIS LINE
-  incomeStatements: IncomeStatement[];
-  balanceSheets: BalanceSheet[];
-  cashFlows: CashFlowStatement[];
+  level: GameLevel;
+
+  // Core metrics
+  cash: number;
+  reputation: number;
+  staff: number;
+  burnout: number;
+  
+  // Capabilities
+  techLevel: number;
+  trainingLevel: number;
+  processLevel: number;
+  marketPresence: number;
+  
+  // Business
+  clients: WonClient[];
+  quarterlyResults: QuarterlyResults[];
+  agencyMetrics: AgencyMetrics[];
+  
+  // Inputs
   currentInputs: TeamInputs;
   previousInputs: TeamInputs[];
-  factoryEfficiency: number;
-  hasFactory2: boolean;
-  hasElectricBike: boolean;
+  
+  // Status
+  submittedThisQuarter: boolean;
   cumulativeProfit: number;
   cumulativeRevenue: number;
-  submittedThisQuarter: boolean;
-  isBankrupt?: boolean;  // ← Add this
-  bankruptQuarter?: number;  // ← Add this (optional: track when they went bankrupt)
+}
+
+export interface WonClient {
+  opportunityId: string;
+  clientName: string;
+  clientType: ClientType;
+  serviceLine: ServiceLineType;
+  budget: number;
+  discount: number;
+  revenue: number;          // budget * (1 - discount)
+  wonInQuarter: number;
 }
 
 export interface LeaderboardEntry {

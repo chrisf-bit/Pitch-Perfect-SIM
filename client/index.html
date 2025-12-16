@@ -1,12 +1,1065 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Market Masters™ - AlixPartners</title>
-  </head>
-  <body>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pitch Perfect™ - Marketing Agency Business Simulation</title>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Sora:wght@300;400;500;600;700;800&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --pitch-navy: #0a1628;
+            --pitch-deep: #121d33;
+            --pitch-slate: #1e2d4a;
+            --pitch-electric: #3b82f6;
+            --pitch-cyan: #06b6d4;
+            --pitch-coral: #f97316;
+            --pitch-rose: #f43f5e;
+            --pitch-lime: #84cc16;
+            --pitch-violet: #8b5cf6;
+            --pitch-gold: #fbbf24;
+            --bg-primary: var(--pitch-navy);
+            --bg-secondary: var(--pitch-deep);
+            --bg-card: var(--pitch-slate);
+            --text-primary: #ffffff;
+            --text-secondary: #9ca3af;
+            --text-muted: #6b7280;
+        }
+
+        .light {
+            --bg-primary: #f3f4f6;
+            --bg-secondary: #ffffff;
+            --bg-card: #ffffff;
+            --text-primary: #0a1628;
+            --text-secondary: #4b5563;
+            --text-muted: #6b7280;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: 'Sora', sans-serif;
+            background: var(--bg-primary);
+            color: var(--text-primary);
+            min-height: 100vh;
+            transition: background-color 0.3s, color 0.3s;
+        }
+
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: var(--pitch-slate); }
+        ::-webkit-scrollbar-thumb { background: var(--pitch-electric); border-radius: 4px; }
+
+        .font-mono { font-family: 'Space Mono', monospace; }
+        
+        .gradient-text {
+            background: linear-gradient(135deg, var(--pitch-electric) 0%, var(--pitch-cyan) 50%, var(--pitch-coral) 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+        }
+
+        .gradient-bg {
+            background: linear-gradient(-45deg, var(--pitch-navy), var(--pitch-slate), var(--pitch-deep), var(--pitch-navy));
+            background-size: 400% 400%;
+            animation: gradient 8s ease infinite;
+        }
+
+        .light .gradient-bg {
+            background: linear-gradient(-45deg, #e0e7ff, #f0f9ff, #ecfeff, #e0e7ff);
+            background-size: 400% 400%;
+        }
+
+        @keyframes gradient {
+            0%, 100% { background-position: 0% 50%; }
+            50% { background-position: 100% 50%; }
+        }
+
+        @keyframes float {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-10px); }
+        }
+
+        @keyframes slideUp {
+            0% { transform: translateY(20px); opacity: 0; }
+            100% { transform: translateY(0); opacity: 1; }
+        }
+
+        .animate-float { animation: float 6s ease-in-out infinite; }
+        .animate-slide-up { animation: slideUp 0.5s ease-out forwards; }
+
+        .glass {
+            background: rgba(30, 45, 74, 0.6);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(59, 130, 246, 0.2);
+        }
+
+        .light .glass {
+            background: rgba(255, 255, 255, 0.9);
+            border: 1px solid rgba(59, 130, 246, 0.3);
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+        }
+
+        .card-glow { box-shadow: 0 0 40px rgba(59, 130, 246, 0.15); }
+        .light .card-glow { box-shadow: 0 4px 25px rgba(0, 0, 0, 0.1); }
+
+        .nav-bar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            z-index: 50;
+            padding: 12px 24px;
+        }
+
+        .nav-content {
+            max-width: 1280px;
+            margin: 0 auto;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .nav-brand {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .nav-brand-icon { font-size: 28px; }
+        .nav-brand-title { font-weight: 700; font-size: 18px; }
+        .nav-brand-subtitle { font-size: 11px; color: var(--pitch-cyan); font-family: 'Space Mono', monospace; }
+
+        .nav-controls { display: flex; align-items: center; gap: 16px; }
+
+        .round-badge {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 12px;
+            border-radius: 20px;
+            background: rgba(30, 45, 74, 0.5);
+            border: 1px solid rgba(59, 130, 246, 0.2);
+            font-size: 14px;
+        }
+
+        .light .round-badge { background: rgba(255, 255, 255, 0.8); }
+        .round-badge span:first-child { color: var(--text-secondary); }
+        .round-badge span:last-child { font-family: 'Space Mono', monospace; font-weight: 700; color: var(--pitch-electric); }
+
+        .theme-toggle {
+            position: relative;
+            width: 56px;
+            height: 28px;
+            border-radius: 14px;
+            background: var(--pitch-slate);
+            border: 1px solid rgba(59, 130, 246, 0.3);
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .light .theme-toggle { background: #e2e8f0; }
+        .theme-toggle:hover { border-color: rgba(59, 130, 246, 0.6); }
+
+        .theme-toggle-knob {
+            position: absolute;
+            top: 3px;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            transition: all 0.3s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 12px;
+        }
+
+        .theme-toggle-knob.dark { left: 3px; background: var(--pitch-electric); }
+        .theme-toggle-knob.light-mode { left: 31px; background: var(--pitch-coral); }
+
+        .nav-buttons { display: flex; gap: 8px; }
+
+        .nav-btn {
+            padding: 8px 16px;
+            border-radius: 8px;
+            font-family: 'Sora', sans-serif;
+            font-size: 14px;
+            font-weight: 500;
+            border: none;
+            cursor: pointer;
+            transition: all 0.2s;
+            color: var(--text-secondary);
+            background: transparent;
+        }
+
+        .nav-btn:hover { background: rgba(59, 130, 246, 0.1); }
+        .nav-btn.active { background: var(--pitch-electric); color: white; box-shadow: 0 4px 15px rgba(59, 130, 246, 0.3); }
+
+        .card { border-radius: 16px; padding: 24px; }
+
+        .btn {
+            font-family: 'Sora', sans-serif;
+            font-weight: 600;
+            border-radius: 12px;
+            border: none;
+            cursor: pointer;
+            transition: all 0.2s;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .btn:hover:not(:disabled) { transform: scale(1.02); }
+        .btn:active:not(:disabled) { transform: scale(0.98); }
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+        .btn-primary { background: var(--pitch-electric); color: white; box-shadow: 0 4px 15px rgba(59, 130, 246, 0.3); }
+        .btn-primary:hover:not(:disabled) { background: var(--pitch-cyan); }
+        .btn-secondary { background: var(--pitch-slate); color: white; border: 1px solid rgba(59, 130, 246, 0.3); }
+        .btn-danger { background: var(--pitch-rose); color: white; box-shadow: 0 4px 15px rgba(244, 63, 94, 0.3); }
+        .btn-ghost { background: transparent; color: var(--text-primary); }
+        .btn-ghost:hover { background: rgba(59, 130, 246, 0.1); }
+
+        .btn-sm { padding: 6px 12px; font-size: 14px; }
+        .btn-md { padding: 10px 20px; font-size: 16px; }
+        .btn-lg { padding: 16px 32px; font-size: 18px; }
+
+        .progress-bar { height: 8px; background: rgba(30, 45, 74, 0.5); border-radius: 4px; overflow: hidden; }
+        .light .progress-bar { background: #e2e8f0; }
+        .progress-fill { height: 100%; border-radius: 4px; transition: width 0.5s ease-out; }
+        .progress-electric { background: var(--pitch-electric); }
+        .progress-coral { background: var(--pitch-coral); }
+        .progress-lime { background: var(--pitch-lime); }
+        .progress-rose { background: var(--pitch-rose); }
+        .progress-cyan { background: var(--pitch-cyan); }
+
+        .metric-card { border-radius: 12px; padding: 16px; border-left: 4px solid; }
+        .metric-card-header { display: flex; justify-content: space-between; align-items: flex-start; }
+        .metric-label { font-size: 11px; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.05em; font-family: 'Space Mono', monospace; }
+        .metric-value { font-size: 24px; font-weight: 700; margin-top: 4px; }
+        .metric-icon { font-size: 24px; }
+
+        input[type="range"] {
+            -webkit-appearance: none;
+            width: 100%;
+            height: 8px;
+            background: var(--pitch-slate);
+            border-radius: 4px;
+            outline: none;
+        }
+
+        .light input[type="range"] { background: #e2e8f0; }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 20px;
+            height: 20px;
+            background: var(--pitch-electric);
+            border-radius: 50%;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.1); background: var(--pitch-cyan); }
+
+        input[type="text"] {
+            padding: 10px 16px;
+            border-radius: 8px;
+            background: rgba(30, 45, 74, 0.5);
+            border: 1px solid rgba(59, 130, 246, 0.3);
+            color: var(--text-primary);
+            font-family: 'Sora', sans-serif;
+            font-size: 14px;
+            width: 100%;
+            transition: border-color 0.2s;
+        }
+
+        .light input[type="text"] { background: white; border: 1px solid #d1d5db; }
+        input[type="text"]:focus { outline: none; border-color: var(--pitch-electric); }
+        input[type="text"]::placeholder { color: var(--text-muted); }
+        input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--pitch-electric); cursor: pointer; }
+
+        .data-table { width: 100%; border-collapse: collapse; }
+        .data-table th { text-align: left; padding: 12px 16px; font-size: 11px; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.05em; font-family: 'Space Mono', monospace; border-bottom: 1px solid rgba(59, 130, 246, 0.2); }
+        .data-table th.text-right { text-align: right; }
+        .data-table th.text-center { text-align: center; }
+        .data-table td { padding: 16px; border-bottom: 1px solid rgba(59, 130, 246, 0.1); }
+        .data-table tr:hover { background: rgba(59, 130, 246, 0.05); }
+
+        .container { max-width: 1280px; margin: 0 auto; padding: 0 16px; }
+        .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+        .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+        .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+
+        @media (max-width: 768px) {
+            .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
+        }
+
+        .flex { display: flex; }
+        .flex-col { flex-direction: column; }
+        .items-center { align-items: center; }
+        .justify-between { justify-content: space-between; }
+        .justify-center { justify-content: center; }
+        .gap-2 { gap: 8px; }
+        .gap-3 { gap: 12px; }
+        .gap-4 { gap: 16px; }
+        .gap-6 { gap: 24px; }
+        .text-center { text-align: center; }
+        .text-right { text-align: right; }
+        .mb-2 { margin-bottom: 8px; }
+        .mb-3 { margin-bottom: 12px; }
+        .mb-4 { margin-bottom: 16px; }
+        .mb-6 { margin-bottom: 24px; }
+        .mb-8 { margin-bottom: 32px; }
+        .mt-2 { margin-top: 8px; }
+        .mt-3 { margin-top: 12px; }
+        .mt-4 { margin-top: 16px; }
+        .mt-6 { margin-top: 24px; }
+        .pt-20 { padding-top: 80px; }
+        .pb-8 { padding-bottom: 32px; }
+        .p-4 { padding: 16px; }
+        .px-4 { padding-left: 16px; padding-right: 16px; }
+        .w-full { width: 100%; }
+        .min-h-screen { min-height: 100vh; }
+        .overflow-x-auto { overflow-x: auto; }
+        .text-xs { font-size: 12px; }
+        .text-sm { font-size: 14px; }
+        .text-lg { font-size: 18px; }
+        .text-xl { font-size: 20px; }
+        .text-2xl { font-size: 24px; }
+        .text-3xl { font-size: 30px; }
+        .text-5xl { font-size: 48px; }
+        .text-6xl { font-size: 60px; }
+        .text-7xl { font-size: 72px; }
+        .font-medium { font-weight: 500; }
+        .font-semibold { font-weight: 600; }
+        .font-bold { font-weight: 700; }
+        .font-extrabold { font-weight: 800; }
+        .text-electric { color: var(--pitch-electric); }
+        .text-coral { color: var(--pitch-coral); }
+        .text-lime { color: var(--pitch-lime); }
+        .text-rose { color: var(--pitch-rose); }
+        .text-cyan { color: var(--pitch-cyan); }
+        .text-violet { color: var(--pitch-violet); }
+        .text-gold { color: var(--pitch-gold); }
+        .text-primary { color: var(--text-primary); }
+        .text-secondary { color: var(--text-secondary); }
+        .text-muted { color: var(--text-muted); }
+
+        .home-hero { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh; padding: 80px 32px 32px; }
+        .service-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-top: 32px; }
+        @media (max-width: 768px) { .service-grid { grid-template-columns: repeat(2, 1fr); } }
+        .service-card { text-align: center; padding: 16px; border-radius: 12px; }
+        .service-icon { font-size: 30px; margin-bottom: 8px; }
+
+        .opportunity-card { padding: 12px; border-radius: 8px; border: 2px solid var(--pitch-slate); cursor: pointer; transition: all 0.2s; }
+        .opportunity-card:hover { border-color: rgba(59, 130, 246, 0.5); }
+        .opportunity-card.selected { border-color: var(--pitch-electric); background: rgba(59, 130, 246, 0.1); }
+
+        .team-select-card { cursor: pointer; transition: all 0.2s; }
+        .team-select-card:hover { transform: scale(1.05); }
+        .team-select-card.disabled { opacity: 0.5; cursor: not-allowed; }
+
+        .quality-btn { padding: 8px 12px; border-radius: 8px; font-size: 14px; border: none; cursor: pointer; transition: all 0.2s; background: rgba(30, 45, 74, 0.5); color: var(--text-secondary); font-family: 'Sora', sans-serif; }
+        .light .quality-btn { background: #f1f5f9; }
+        .quality-btn:hover { background: var(--pitch-slate); }
+        .quality-btn.active { background: var(--pitch-electric); color: white; }
+
+        .modal-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.6); display: flex; align-items: center; justify-content: center; z-index: 100; padding: 16px; }
+        .modal-content { max-width: 640px; width: 100%; max-height: 80vh; overflow-y: auto; }
+
+        .status-badge { padding: 4px 12px; border-radius: 9999px; font-size: 12px; font-family: 'Space Mono', monospace; }
+        .status-ready { background: rgba(132, 204, 22, 0.2); color: var(--pitch-lime); }
+        .status-pending { background: rgba(249, 115, 22, 0.2); color: var(--pitch-coral); }
+
+        .event-banner { border-left: 4px solid var(--pitch-coral); background: rgba(249, 115, 22, 0.1); }
+        .winner-banner { border: 2px solid var(--pitch-gold); background: rgba(251, 191, 36, 0.1); }
+        .history-item { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid rgba(59, 130, 246, 0.1); font-size: 14px; }
+        .color-dot { width: 12px; height: 12px; border-radius: 50%; }
+        .team-avatar { width: 48px; height: 48px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 24px; }
+    </style>
+</head>
+<body>
     <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
-  </body>
+    <script type="text/babel">
+        const { useState, useEffect, createContext, useContext } = React;
+
+        const GAME_CONFIG = {
+            name: 'Pitch Perfect™',
+            tagline: 'Marketing Agency Business Simulation',
+            maxTeams: 6,
+            maxRounds: 8,
+            defaultRounds: 4,
+            startingCash: 500000,
+            startingReputation: 50,
+            startingStaff: 8,
+            hoursPerStaffPerQuarter: 400,
+        };
+
+        const SERVICE_LINES = [
+            { id: 'brand', name: 'Brand Strategy', icon: '🎯', baseMargin: 0.45, complexity: 'high' },
+            { id: 'digital', name: 'Digital Marketing', icon: '📱', baseMargin: 0.35, complexity: 'medium' },
+            { id: 'social', name: 'Social Media', icon: '💬', baseMargin: 0.30, complexity: 'low' },
+            { id: 'content', name: 'Content Production', icon: '🎬', baseMargin: 0.40, complexity: 'medium' },
+        ];
+
+        const CLIENT_TYPES = [
+            { type: 'enterprise', name: 'Enterprise', budgetRange: [150000, 400000], icon: '🏢' },
+            { type: 'midmarket', name: 'Mid-Market', budgetRange: [50000, 150000], icon: '🏬' },
+            { type: 'startup', name: 'Startup', budgetRange: [20000, 60000], icon: '🚀' },
+            { type: 'nonprofit', name: 'Non-Profit', budgetRange: [10000, 35000], icon: '💚' },
+        ];
+
+        const EVENTS = [
+            { id: 'talent_poach', name: 'Talent Poaching', description: 'A competitor is aggressively recruiting your team.', chance: 0.15 },
+            { id: 'viral_opportunity', name: 'Viral Trend', description: 'A viral trend creates sudden demand for social campaigns.', chance: 0.12 },
+            { id: 'client_budget_cut', name: 'Budget Cuts', description: 'Economic uncertainty causes some clients to reduce budgets.', chance: 0.10 },
+            { id: 'ai_breakthrough', name: 'AI Tools Launch', description: 'New AI tools boost productivity for tech-invested agencies.', chance: 0.08 },
+            { id: 'award_win', name: 'Industry Award', description: 'Your recent work gains industry recognition.', chance: 0.10 },
+            { id: 'key_departure', name: 'Key Staff Departure', description: 'A senior team member leaves for a competitor.', chance: 0.12 },
+            { id: 'referral_surge', name: 'Referral Surge', description: 'Happy clients are referring new business your way.', chance: 0.15 },
+        ];
+
+        const ThemeContext = createContext();
+        const ThemeProvider = ({ children }) => {
+            const [isDark, setIsDark] = useState(true);
+            useEffect(() => { document.body.classList.toggle('light', !isDark); }, [isDark]);
+            return <ThemeContext.Provider value={{ isDark, toggleTheme: () => setIsDark(!isDark) }}>{children}</ThemeContext.Provider>;
+        };
+        const useTheme = () => useContext(ThemeContext);
+
+        const GameContext = createContext();
+        const initialGameState = { sessionId: null, status: 'setup', currentRound: 0, totalRounds: GAME_CONFIG.defaultRounds, teams: [], currentEvent: null };
+        
+        const createTeam = (id, name) => ({
+            id, name,
+            color: ['#3b82f6', '#f97316', '#84cc16', '#f43f5e', '#8b5cf6', '#06b6d4'][id % 6],
+            cash: GAME_CONFIG.startingCash,
+            reputation: GAME_CONFIG.startingReputation,
+            staff: GAME_CONFIG.startingStaff,
+            burnout: 0,
+            clients: [],
+            revenue: 0,
+            costs: 0,
+            profit: 0,
+            marketPresence: 0,
+            techLevel: 1,
+            trainingLevel: 1,
+            processLevel: 1,
+            decisions: null,
+            history: [],
+        });
+
+        const GameProvider = ({ children }) => {
+            const [gameState, setGameState] = useState(() => {
+                const saved = localStorage.getItem('pitchPerfectGame');
+                return saved ? JSON.parse(saved) : initialGameState;
+            });
+            useEffect(() => { localStorage.setItem('pitchPerfectGame', JSON.stringify(gameState)); }, [gameState]);
+            const resetGame = () => { setGameState(initialGameState); localStorage.removeItem('pitchPerfectGame'); };
+            return <GameContext.Provider value={{ gameState, setGameState, resetGame }}>{children}</GameContext.Provider>;
+        };
+        const useGame = () => useContext(GameContext);
+
+        const GameEngine = {
+            generateOpportunities: (round, teamCount) => {
+                const opportunities = [];
+                const count = Math.floor(3 + Math.random() * 3 + round * 0.5);
+                for (let i = 0; i < count; i++) {
+                    const clientType = CLIENT_TYPES[Math.floor(Math.random() * CLIENT_TYPES.length)];
+                    const serviceLine = SERVICE_LINES[Math.floor(Math.random() * SERVICE_LINES.length)];
+                    const budget = Math.floor(clientType.budgetRange[0] + Math.random() * (clientType.budgetRange[1] - clientType.budgetRange[0]));
+                    opportunities.push({
+                        id: `opp_${round}_${i}`,
+                        clientName: `${clientType.name} Client ${String.fromCharCode(65 + i)}`,
+                        clientType: clientType.type,
+                        clientIcon: clientType.icon,
+                        serviceLine: serviceLine.id,
+                        serviceIcon: serviceLine.icon,
+                        budget,
+                        complexity: serviceLine.complexity,
+                        deadline: Math.random() > 0.3 ? 'standard' : 'urgent',
+                    });
+                }
+                return opportunities;
+            },
+
+            processRound: (gameState) => {
+                const { teams, currentRound } = gameState;
+                return teams.map(team => {
+                    if (!team.decisions) return team;
+                    const d = team.decisions;
+                    let newTeam = { ...team };
+
+                    const baseCapacity = team.staff * GAME_CONFIG.hoursPerStaffPerQuarter;
+                    const capacityModifier = 1 + (team.processLevel * 0.05) + (team.techLevel * 0.08);
+                    const totalCapacity = Math.floor(baseCapacity * capacityModifier);
+
+                    let totalRevenue = 0, totalHoursUsed = 0;
+                    const wonClients = [];
+
+                    (d.pitches || []).forEach(pitch => {
+                        let winChance = 40 + (team.reputation - 50) * 0.5 + (pitch.discount || 0) * 0.8;
+                        if (['digital', 'social'].includes(pitch.serviceLine)) winChance += team.techLevel * 3;
+                        if (['brand', 'content'].includes(pitch.serviceLine)) winChance += team.trainingLevel * 3;
+                        winChance += team.marketPresence * 0.2 - team.burnout * 0.3;
+                        winChance = Math.max(10, Math.min(90, winChance));
+                        
+                        if (Math.random() * 100 < winChance) {
+                            const effectivePrice = pitch.budget * (1 - (pitch.discount || 0) / 100);
+                            totalRevenue += effectivePrice;
+                            const baseHours = { brand: 300, digital: 200, social: 150, content: 250 };
+                            const complexMult = { high: 1.5, medium: 1.0, low: 0.7 };
+                            totalHoursUsed += Math.floor((baseHours[pitch.serviceLine] || 200) * (complexMult[pitch.complexity] || 1) * (pitch.budget / 100000));
+                            wonClients.push({ ...pitch, wonInRound: currentRound, revenue: effectivePrice });
+                        }
+                    });
+
+                    const staffCosts = team.staff * 25000;
+                    const totalCosts = staffCosts + (d.freelancerBudget || 0) + (d.toolsInvestment || 0) + (d.trainingInvestment || 0) + (d.marketingSpend || 0) + (d.wellbeingInvestment || 0);
+
+                    newTeam.revenue = totalRevenue;
+                    newTeam.costs = totalCosts;
+                    newTeam.profit = totalRevenue - totalCosts;
+                    newTeam.cash = team.cash + newTeam.profit;
+                    newTeam.clients = [...team.clients, ...wonClients];
+
+                    const qualityImpact = d.qualityLevel === 'premium' ? 5 : d.qualityLevel === 'economy' ? -3 : 0;
+                    const deliveryImpact = totalHoursUsed > totalCapacity ? -10 : 2;
+                    newTeam.reputation = Math.max(0, Math.min(100, team.reputation + qualityImpact + deliveryImpact + (wonClients.length * 2)));
+
+                    const utilizationRate = totalHoursUsed / totalCapacity;
+                    const burnoutChange = utilizationRate > 1.2 ? 15 : utilizationRate > 1.0 ? 8 : utilizationRate > 0.8 ? 2 : -5;
+                    newTeam.burnout = Math.max(0, Math.min(100, team.burnout + burnoutChange - ((d.wellbeingInvestment || 0) / 10000) * 3));
+
+                    if ((d.toolsInvestment || 0) > 20000) newTeam.techLevel = Math.min(5, team.techLevel + 0.5);
+                    if ((d.trainingInvestment || 0) > 15000) newTeam.trainingLevel = Math.min(5, team.trainingLevel + 0.3);
+                    if (d.processImprovement) newTeam.processLevel = Math.min(5, team.processLevel + 0.2);
+                    newTeam.marketPresence = Math.min(100, team.marketPresence + ((d.marketingSpend || 0) / 5000) + (wonClients.length * 5));
+
+                    if (d.hiringDecision === 'hire') {
+                        newTeam.staff = Math.min(20, team.staff + (d.hireCount || 1));
+                        newTeam.cash -= (d.hireCount || 1) * 15000;
+                    } else if (d.hiringDecision === 'layoff') {
+                        newTeam.staff = Math.max(3, team.staff - (d.layoffCount || 1));
+                        newTeam.cash -= (d.layoffCount || 1) * 30000;
+                        newTeam.burnout = Math.min(100, newTeam.burnout + 10);
+                    }
+
+                    newTeam.history.push({ round: currentRound, revenue: newTeam.revenue, costs: newTeam.costs, profit: newTeam.profit, cash: newTeam.cash, reputation: newTeam.reputation, burnout: newTeam.burnout, staff: newTeam.staff, clientsWon: wonClients.length });
+                    newTeam.decisions = null;
+                    return newTeam;
+                });
+            },
+
+            triggerEvent: () => {
+                const roll = Math.random();
+                let cumulative = 0;
+                for (const event of EVENTS) {
+                    cumulative += event.chance;
+                    if (roll < cumulative) return event;
+                }
+                return null;
+            },
+        };
+
+        const ThemeToggle = () => {
+            const { isDark, toggleTheme } = useTheme();
+            return (
+                <button className="theme-toggle" onClick={toggleTheme}>
+                    <div className={`theme-toggle-knob ${isDark ? 'dark' : 'light-mode'}`}>{isDark ? '🌙' : '☀️'}</div>
+                </button>
+            );
+        };
+
+        const NavBar = ({ currentView, setCurrentView }) => {
+            const { gameState } = useGame();
+            return (
+                <nav className="nav-bar glass">
+                    <div className="nav-content">
+                        <div className="nav-brand">
+                            <div className="nav-brand-icon">🎯</div>
+                            <div>
+                                <div className="nav-brand-title">{GAME_CONFIG.name}</div>
+                                <div className="nav-brand-subtitle">{GAME_CONFIG.tagline}</div>
+                            </div>
+                        </div>
+                        <div className="nav-controls">
+                            {gameState.status !== 'setup' && (
+                                <div className="round-badge">
+                                    <span>Round</span>
+                                    <span>{gameState.currentRound}/{gameState.totalRounds}</span>
+                                </div>
+                            )}
+                            <ThemeToggle />
+                            <div className="nav-buttons">
+                                {['home', 'facilitator', 'team'].map(view => (
+                                    <button key={view} onClick={() => setCurrentView(view)} className={`nav-btn ${currentView === view ? 'active' : ''}`}>
+                                        {view.charAt(0).toUpperCase() + view.slice(1)}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+                </nav>
+            );
+        };
+
+        const Card = ({ children, className = '', glow = false, style = {}, onClick }) => (
+            <div className={`glass card ${glow ? 'card-glow' : ''} ${className}`} style={style} onClick={onClick}>{children}</div>
+        );
+
+        const MetricCard = ({ label, value, icon, color = 'electric' }) => {
+            const colors = { electric: 'var(--pitch-electric)', coral: 'var(--pitch-coral)', lime: 'var(--pitch-lime)', rose: 'var(--pitch-rose)', cyan: 'var(--pitch-cyan)', violet: 'var(--pitch-violet)', gold: 'var(--pitch-gold)' };
+            return (
+                <div className="glass metric-card" style={{ borderLeftColor: colors[color] }}>
+                    <div className="metric-card-header">
+                        <div>
+                            <p className="metric-label">{label}</p>
+                            <p className="metric-value" style={{ color: colors[color] }}>{value}</p>
+                        </div>
+                        <span className="metric-icon">{icon}</span>
+                    </div>
+                </div>
+            );
+        };
+
+        const Button = ({ children, variant = 'primary', size = 'md', onClick, disabled, className = '' }) => (
+            <button onClick={onClick} disabled={disabled} className={`btn btn-${variant} btn-${size} ${className}`}>{children}</button>
+        );
+
+        const ProgressBar = ({ value, max = 100, color = 'electric' }) => {
+            const percentage = Math.min(100, (value / max) * 100);
+            return (
+                <div className="progress-bar">
+                    <div className={`progress-fill progress-${color}`} style={{ width: `${percentage}%` }} />
+                </div>
+            );
+        };
+
+        const HomeView = ({ setCurrentView }) => {
+            const { gameState, setGameState, resetGame } = useGame();
+            const [teamCount, setTeamCount] = useState(4);
+            const [rounds, setRounds] = useState(GAME_CONFIG.defaultRounds);
+            const [teamNames, setTeamNames] = useState(['', '', '', '', '', '']);
+
+            const startNewGame = () => {
+                const teams = Array.from({ length: teamCount }, (_, i) => createTeam(i, teamNames[i] || `Agency ${i + 1}`));
+                setGameState({ ...initialGameState, sessionId: Date.now().toString(36), status: 'playing', totalRounds: rounds, currentRound: 1, teams, opportunities: GameEngine.generateOpportunities(1, teamCount) });
+                setCurrentView('facilitator');
+            };
+
+            return (
+                <div className="gradient-bg home-hero">
+                    <div style={{ maxWidth: '896px', width: '100%' }}>
+                        <div className="text-center mb-8 animate-slide-up">
+                            <div className="text-7xl mb-6 animate-float">🎯</div>
+                            <h1 className="text-6xl font-extrabold mb-4"><span className="gradient-text">{GAME_CONFIG.name}</span></h1>
+                            <p className="text-xl text-secondary">{GAME_CONFIG.tagline}</p>
+                        </div>
+
+                        {gameState.status === 'playing' ? (
+                            <Card glow>
+                                <h2 className="text-2xl font-bold text-primary mb-4">Game in Progress</h2>
+                                <p className="text-secondary mb-6">Round {gameState.currentRound} of {gameState.totalRounds} • {gameState.teams.length} teams</p>
+                                <div className="flex gap-4">
+                                    <Button onClick={() => setCurrentView('facilitator')} size="lg">Resume Game</Button>
+                                    <Button variant="danger" onClick={resetGame} size="lg">Start New Game</Button>
+                                </div>
+                            </Card>
+                        ) : (
+                            <Card glow>
+                                <h2 className="text-2xl font-bold text-primary mb-6">New Simulation Setup</h2>
+                                <div className="flex flex-col gap-6">
+                                    <div>
+                                        <label className="text-sm font-mono text-secondary mb-2" style={{ display: 'block' }}>Number of Teams: {teamCount}</label>
+                                        <input type="range" min="1" max="6" value={teamCount} onChange={(e) => setTeamCount(parseInt(e.target.value))} />
+                                    </div>
+                                    <div>
+                                        <label className="text-sm font-mono text-secondary mb-2" style={{ display: 'block' }}>Number of Rounds: {rounds}</label>
+                                        <input type="range" min="2" max="8" value={rounds} onChange={(e) => setRounds(parseInt(e.target.value))} />
+                                    </div>
+                                    <div>
+                                        <label className="text-sm font-mono text-secondary mb-3" style={{ display: 'block' }}>Team Names</label>
+                                        <div className="grid-2">
+                                            {Array.from({ length: teamCount }).map((_, i) => (
+                                                <input key={i} type="text" placeholder={`Agency ${i + 1}`} value={teamNames[i]} onChange={(e) => { const n = [...teamNames]; n[i] = e.target.value; setTeamNames(n); }} />
+                                            ))}
+                                        </div>
+                                    </div>
+                                    <Button onClick={startNewGame} size="lg" className="w-full">🚀 Launch Simulation</Button>
+                                </div>
+                            </Card>
+                        )}
+
+                        <div className="service-grid">
+                            {SERVICE_LINES.map((service, i) => (
+                                <div key={service.id} className="glass service-card animate-slide-up" style={{ animationDelay: `${i * 100}ms` }}>
+                                    <div className="service-icon">{service.icon}</div>
+                                    <p className="text-sm font-medium text-primary">{service.name}</p>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const FacilitatorView = ({ setCurrentView }) => {
+            const { gameState, setGameState } = useGame();
+            const [selectedTeam, setSelectedTeam] = useState(null);
+
+            if (gameState.status !== 'playing' && gameState.status !== 'finished') {
+                return (
+                    <div className="gradient-bg min-h-screen flex items-center justify-center pt-20">
+                        <Card glow>
+                            <h2 className="text-2xl font-bold text-primary mb-4">No Active Game</h2>
+                            <Button onClick={() => setCurrentView('home')}>Go to Home</Button>
+                        </Card>
+                    </div>
+                );
+            }
+
+            const allTeamsSubmitted = gameState.teams.every(t => t.decisions !== null);
+            const sortedTeams = [...gameState.teams].sort((a, b) => b.cash - a.cash);
+
+            const advanceRound = () => {
+                const updatedTeams = GameEngine.processRound(gameState);
+                const event = GameEngine.triggerEvent();
+                const newRound = gameState.currentRound + 1;
+                const isFinished = newRound > gameState.totalRounds;
+                setGameState({ ...gameState, teams: updatedTeams, currentRound: isFinished ? gameState.currentRound : newRound, status: isFinished ? 'finished' : 'playing', currentEvent: event, opportunities: isFinished ? [] : GameEngine.generateOpportunities(newRound, gameState.teams.length) });
+            };
+
+            return (
+                <div className="gradient-bg min-h-screen pt-20 pb-8 px-4">
+                    <div className="container">
+                        <div className="mb-8 animate-slide-up">
+                            <h1 className="text-3xl font-bold text-primary mb-2">Facilitator Dashboard</h1>
+                            <p className="text-secondary">Quarter {gameState.currentRound} of {gameState.totalRounds}</p>
+                        </div>
+
+                        {gameState.currentEvent && (
+                            <Card className="event-banner mb-6">
+                                <div className="flex items-center gap-4">
+                                    <span className="text-3xl">⚡</span>
+                                    <div style={{ flex: 1 }}>
+                                        <h3 className="font-bold text-coral">Event: {gameState.currentEvent.name}</h3>
+                                        <p className="text-sm text-secondary">{gameState.currentEvent.description}</p>
+                                    </div>
+                                    <Button variant="ghost" size="sm" onClick={() => setGameState({ ...gameState, currentEvent: null })}>Dismiss</Button>
+                                </div>
+                            </Card>
+                        )}
+
+                        {gameState.status === 'finished' && (
+                            <Card className="winner-banner mb-6 text-center" glow>
+                                <span className="text-5xl">🏆</span>
+                                <h2 className="text-3xl font-bold text-gold mt-4">Simulation Complete!</h2>
+                                <p className="text-secondary mt-2">Winner: <span className="font-bold text-electric">{sortedTeams[0]?.name}</span></p>
+                            </Card>
+                        )}
+
+                        <div className="mb-8">
+                            <h2 className="text-xl font-bold text-primary mb-4">🏆 Leaderboard</h2>
+                            <Card glow>
+                                <div className="overflow-x-auto">
+                                    <table className="data-table">
+                                        <thead>
+                                            <tr>
+                                                <th>RANK</th><th>AGENCY</th><th className="text-right">CASH</th><th className="text-right">REPUTATION</th><th className="text-right">STAFF</th><th className="text-right">BURNOUT</th><th className="text-right">CLIENTS</th><th className="text-center">STATUS</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            {sortedTeams.map((team, index) => (
+                                                <tr key={team.id} style={{ cursor: 'pointer' }} onClick={() => setSelectedTeam(team)}>
+                                                    <td><span className="text-lg font-bold" style={{ color: index === 0 ? 'var(--pitch-gold)' : index === 1 ? '#9ca3af' : index === 2 ? '#b45309' : 'var(--text-muted)' }}>#{index + 1}</span></td>
+                                                    <td><div className="flex items-center gap-3"><div className="color-dot" style={{ backgroundColor: team.color }} /><span className="font-semibold text-primary">{team.name}</span></div></td>
+                                                    <td className="text-right font-mono text-lime">${team.cash.toLocaleString()}</td>
+                                                    <td className="text-right" style={{ minWidth: '100px' }}><ProgressBar value={team.reputation} color="electric" /></td>
+                                                    <td className="text-right font-mono text-primary">{team.staff}</td>
+                                                    <td className="text-right" style={{ minWidth: '100px' }}><ProgressBar value={team.burnout} color={team.burnout > 70 ? 'rose' : team.burnout > 40 ? 'coral' : 'lime'} /></td>
+                                                    <td className="text-right font-mono text-primary">{team.clients.length}</td>
+                                                    <td className="text-center"><span className={`status-badge ${team.decisions ? 'status-ready' : 'status-pending'}`}>{team.decisions ? 'Ready' : 'Pending'}</span></td>
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </Card>
+                        </div>
+
+                        <div className="mb-8">
+                            <h2 className="text-xl font-bold text-primary mb-4">📋 Available Opportunities</h2>
+                            <div className="grid-3">
+                                {(gameState.opportunities || []).map((opp, i) => (
+                                    <Card key={opp.id} className="animate-slide-up" style={{ animationDelay: `${i * 50}ms` }}>
+                                        <div className="flex items-center justify-between mb-3">
+                                            <div className="flex items-center gap-2">
+                                                <span className="text-2xl">{opp.clientIcon}</span>
+                                                <div><h4 className="font-semibold text-primary">{opp.clientName}</h4><p className="text-xs text-secondary">{opp.clientType}</p></div>
+                                            </div>
+                                            <span className="text-xl">{opp.serviceIcon}</span>
+                                        </div>
+                                        <div className="flex flex-col gap-2 text-sm">
+                                            <div className="flex justify-between"><span className="text-secondary">Budget:</span><span className="font-mono text-lime">${opp.budget.toLocaleString()}</span></div>
+                                            <div className="flex justify-between"><span className="text-secondary">Service:</span><span className="text-primary">{SERVICE_LINES.find(s => s.id === opp.serviceLine)?.name}</span></div>
+                                            <div className="flex justify-between"><span className="text-secondary">Deadline:</span><span style={{ color: opp.deadline === 'urgent' ? 'var(--pitch-rose)' : 'var(--pitch-cyan)' }}>{opp.deadline}</span></div>
+                                        </div>
+                                    </Card>
+                                ))}
+                            </div>
+                        </div>
+
+                        <div className="flex justify-center gap-4">
+                            <Button onClick={advanceRound} disabled={!allTeamsSubmitted || gameState.status === 'finished'} size="lg">
+                                {allTeamsSubmitted ? `Process Round ${gameState.currentRound} →` : `Waiting for ${gameState.teams.filter(t => !t.decisions).length} team(s)...`}
+                            </Button>
+                            {gameState.status === 'finished' && <Button variant="secondary" onClick={() => setCurrentView('home')} size="lg">New Simulation</Button>}
+                        </div>
+
+                        {selectedTeam && (
+                            <div className="modal-overlay" onClick={() => setSelectedTeam(null)}>
+                                <Card className="modal-content animate-slide-up" glow onClick={(e) => e.stopPropagation()}>
+                                    <div className="flex items-center justify-between mb-6">
+                                        <div className="flex items-center gap-3">
+                                            <div className="color-dot" style={{ backgroundColor: selectedTeam.color, width: '16px', height: '16px' }} />
+                                            <h3 className="text-2xl font-bold text-primary">{selectedTeam.name}</h3>
+                                        </div>
+                                        <Button variant="ghost" size="sm" onClick={() => setSelectedTeam(null)}>✕</Button>
+                                    </div>
+                                    <div className="grid-4 mb-6">
+                                        <MetricCard label="Cash" value={`$${selectedTeam.cash.toLocaleString()}`} icon="💰" color="lime" />
+                                        <MetricCard label="Reputation" value={selectedTeam.reputation} icon="⭐" color="gold" />
+                                        <MetricCard label="Staff" value={selectedTeam.staff} icon="👥" color="cyan" />
+                                        <MetricCard label="Burnout" value={`${selectedTeam.burnout}%`} icon="🔥" color={selectedTeam.burnout > 50 ? 'rose' : 'electric'} />
+                                    </div>
+                                    {selectedTeam.history.length > 0 && (
+                                        <div>
+                                            <h4 className="font-semibold text-primary mb-3">Performance History</h4>
+                                            {selectedTeam.history.map((h, i) => (
+                                                <div key={i} className="history-item">
+                                                    <span className="font-mono text-secondary">Q{h.round}</span>
+                                                    <span style={{ color: h.profit >= 0 ? 'var(--pitch-lime)' : 'var(--pitch-rose)' }}>{h.profit >= 0 ? '+' : ''}${h.profit.toLocaleString()}</span>
+                                                    <span className="text-secondary">{h.clientsWon} wins</span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </Card>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            );
+        };
+
+        const TeamView = ({ setCurrentView }) => {
+            const { gameState, setGameState } = useGame();
+            const [selectedTeamId, setSelectedTeamId] = useState(null);
+            const [decisions, setDecisions] = useState({ pitches: [], qualityLevel: 'standard', freelancerBudget: 0, toolsInvestment: 0, trainingInvestment: 0, marketingSpend: 0, wellbeingInvestment: 0, hiringDecision: 'none', hireCount: 1, layoffCount: 1, processImprovement: false });
+
+            if (gameState.status !== 'playing') {
+                return (
+                    <div className="gradient-bg min-h-screen flex items-center justify-center pt-20">
+                        <Card glow><h2 className="text-2xl font-bold text-primary mb-4">No Active Game</h2><Button onClick={() => setCurrentView('home')}>Go to Home</Button></Card>
+                    </div>
+                );
+            }
+
+            const team = gameState.teams.find(t => t.id === selectedTeamId);
+
+            const togglePitch = (opp) => {
+                const existing = decisions.pitches.find(p => p.id === opp.id);
+                setDecisions({ ...decisions, pitches: existing ? decisions.pitches.filter(p => p.id !== opp.id) : [...decisions.pitches, { ...opp, discount: 0 }] });
+            };
+
+            const updatePitchDiscount = (oppId, discount) => {
+                setDecisions({ ...decisions, pitches: decisions.pitches.map(p => p.id === oppId ? { ...p, discount: parseInt(discount) } : p) });
+            };
+
+            const submitDecisions = () => {
+                setGameState({ ...gameState, teams: gameState.teams.map(t => t.id === selectedTeamId ? { ...t, decisions } : t) });
+                setSelectedTeamId(null);
+                setDecisions({ pitches: [], qualityLevel: 'standard', freelancerBudget: 0, toolsInvestment: 0, trainingInvestment: 0, marketingSpend: 0, wellbeingInvestment: 0, hiringDecision: 'none', hireCount: 1, layoffCount: 1, processImprovement: false });
+            };
+
+            if (selectedTeamId === null) {
+                return (
+                    <div className="gradient-bg min-h-screen pt-20 pb-8 px-4">
+                        <div className="container" style={{ maxWidth: '896px' }}>
+                            <h1 className="text-3xl font-bold text-primary mb-8 text-center animate-slide-up">Select Your Agency</h1>
+                            <div className="grid-3">
+                                {gameState.teams.map((t, i) => (
+                                    <Card key={t.id} className={`team-select-card animate-slide-up ${t.decisions ? 'disabled' : ''}`} style={{ animationDelay: `${i * 100}ms` }} glow onClick={() => !t.decisions && setSelectedTeamId(t.id)}>
+                                        <div className="text-center">
+                                            <div className="team-avatar" style={{ backgroundColor: t.color + '30', margin: '0 auto 12px' }}>🏢</div>
+                                            <h3 className="font-bold text-primary">{t.name}</h3>
+                                            <p className="text-xs text-secondary mt-2">{t.decisions ? '✓ Submitted' : 'Ready to play'}</p>
+                                        </div>
+                                    </Card>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+                );
+            }
+
+            const totalInvestment = decisions.freelancerBudget + decisions.toolsInvestment + decisions.trainingInvestment + decisions.marketingSpend + decisions.wellbeingInvestment;
+
+            return (
+                <div className="gradient-bg min-h-screen pt-20 pb-8 px-4">
+                    <div className="container" style={{ maxWidth: '1152px' }}>
+                        <div className="flex items-center justify-between mb-6 animate-slide-up">
+                            <div className="flex items-center gap-4">
+                                <Button variant="ghost" onClick={() => setSelectedTeamId(null)}>← Back</Button>
+                                <div><h1 className="text-2xl font-bold text-primary">{team?.name}</h1><p className="text-secondary">Quarter {gameState.currentRound} Decisions</p></div>
+                            </div>
+                            <div className="text-right"><p className="text-xs text-secondary">Available Cash</p><p className="font-mono text-xl text-lime">${team?.cash.toLocaleString()}</p></div>
+                        </div>
+
+                        <div className="grid-4 mb-6">
+                            <MetricCard label="Reputation" value={team?.reputation} icon="⭐" color="gold" />
+                            <MetricCard label="Staff" value={team?.staff} icon="👥" color="cyan" />
+                            <MetricCard label="Burnout" value={`${team?.burnout}%`} icon="🔥" color={team?.burnout > 50 ? 'rose' : 'electric'} />
+                            <MetricCard label="Active Clients" value={team?.clients.length} icon="📋" color="violet" />
+                        </div>
+
+                        <div className="grid-2 gap-6">
+                            <Card glow className="animate-slide-up">
+                                <h2 className="text-xl font-bold text-primary mb-4 flex items-center gap-2"><span>🎯</span> Client Acquisition & Pricing</h2>
+                                <p className="text-sm text-secondary mb-4">Select opportunities to pitch for. Higher discounts increase win chance but reduce revenue.</p>
+                                <div className="flex flex-col gap-3" style={{ maxHeight: '400px', overflowY: 'auto', paddingRight: '8px' }}>
+                                    {(gameState.opportunities || []).map(opp => {
+                                        const selected = decisions.pitches.find(p => p.id === opp.id);
+                                        return (
+                                            <div key={opp.id} className={`opportunity-card ${selected ? 'selected' : ''}`} onClick={() => togglePitch(opp)}>
+                                                <div className="flex items-center justify-between">
+                                                    <div className="flex items-center gap-2"><span>{opp.clientIcon}</span><span className="text-primary">{opp.clientName}</span><span className="text-sm">{opp.serviceIcon}</span></div>
+                                                    <span className="font-mono text-lime">${opp.budget.toLocaleString()}</span>
+                                                </div>
+                                                {selected && (
+                                                    <div className="mt-3 pt-3" style={{ borderTop: '1px solid rgba(59, 130, 246, 0.2)' }} onClick={e => e.stopPropagation()}>
+                                                        <label className="text-xs text-secondary" style={{ display: 'block', marginBottom: '4px' }}>Discount: {selected.discount}%</label>
+                                                        <input type="range" min="0" max="30" value={selected.discount} onChange={(e) => updatePitchDiscount(opp.id, e.target.value)} />
+                                                        <div className="flex justify-between text-xs mt-2"><span className="text-muted">Max margin</span><span className="text-muted">Higher win rate</span></div>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </Card>
+
+                            <Card glow className="animate-slide-up" style={{ animationDelay: '100ms' }}>
+                                <h2 className="text-xl font-bold text-primary mb-4 flex items-center gap-2"><span>📦</span> Campaign Delivery</h2>
+                                <div className="flex flex-col gap-6">
+                                    <div>
+                                        <label className="text-sm text-secondary mb-2" style={{ display: 'block' }}>Quality Level</label>
+                                        <div className="grid-3">
+                                            {['economy', 'standard', 'premium'].map(level => (
+                                                <button key={level} onClick={() => setDecisions({ ...decisions, qualityLevel: level })} className={`quality-btn ${decisions.qualityLevel === level ? 'active' : ''}`}>{level.charAt(0).toUpperCase() + level.slice(1)}</button>
+                                            ))}
+                                        </div>
+                                        <p className="text-xs text-muted mt-2">{decisions.qualityLevel === 'economy' ? 'Lower costs but may hurt reputation' : decisions.qualityLevel === 'premium' ? 'Higher costs but builds reputation' : 'Balanced approach'}</p>
+                                    </div>
+                                    <div>
+                                        <label className="text-sm text-secondary mb-2" style={{ display: 'block' }}>Freelancer Budget: ${decisions.freelancerBudget.toLocaleString()}</label>
+                                        <input type="range" min="0" max="100000" step="5000" value={decisions.freelancerBudget} onChange={(e) => setDecisions({ ...decisions, freelancerBudget: parseInt(e.target.value) })} />
+                                        <p className="text-xs text-muted mt-2">Adds capacity but at higher cost per hour</p>
+                                    </div>
+                                </div>
+                            </Card>
+
+                            <Card glow className="animate-slide-up" style={{ animationDelay: '200ms' }}>
+                                <h2 className="text-xl font-bold text-primary mb-4 flex items-center gap-2"><span>👥</span> Talent & Resourcing</h2>
+                                <div className="flex flex-col gap-6">
+                                    <div>
+                                        <label className="text-sm text-secondary mb-2" style={{ display: 'block' }}>Hiring Decision</label>
+                                        <div className="grid-3">
+                                            {[{ value: 'none', label: 'Hold' }, { value: 'hire', label: 'Hire' }, { value: 'layoff', label: 'Layoff' }].map(opt => (
+                                                <button key={opt.value} onClick={() => setDecisions({ ...decisions, hiringDecision: opt.value })} className={`quality-btn ${decisions.hiringDecision === opt.value ? 'active' : ''}`} style={decisions.hiringDecision === opt.value && opt.value === 'layoff' ? { background: 'var(--pitch-rose)' } : {}}>{opt.label}</button>
+                                            ))}
+                                        </div>
+                                        {decisions.hiringDecision === 'hire' && <div className="mt-3"><label className="text-xs text-secondary">Hire: {decisions.hireCount} person(s) • Cost: ${(decisions.hireCount * 15000).toLocaleString()}</label><input type="range" min="1" max="3" value={decisions.hireCount} onChange={(e) => setDecisions({ ...decisions, hireCount: parseInt(e.target.value) })} /></div>}
+                                        {decisions.hiringDecision === 'layoff' && <div className="mt-3"><label className="text-xs text-secondary">Layoff: {decisions.layoffCount} person(s) • Severance: ${(decisions.layoffCount * 30000).toLocaleString()}</label><input type="range" min="1" max="3" value={decisions.layoffCount} onChange={(e) => setDecisions({ ...decisions, layoffCount: parseInt(e.target.value) })} /></div>}
+                                    </div>
+                                    <div>
+                                        <label className="text-sm text-secondary mb-2" style={{ display: 'block' }}>Wellbeing Investment: ${decisions.wellbeingInvestment.toLocaleString()}</label>
+                                        <input type="range" min="0" max="50000" step="5000" value={decisions.wellbeingInvestment} onChange={(e) => setDecisions({ ...decisions, wellbeingInvestment: parseInt(e.target.value) })} />
+                                        <p className="text-xs text-muted mt-2">Reduces burnout and improves retention</p>
+                                    </div>
+                                </div>
+                            </Card>
+
+                            <Card glow className="animate-slide-up" style={{ animationDelay: '300ms' }}>
+                                <h2 className="text-xl font-bold text-primary mb-4 flex items-center gap-2"><span>💡</span> Investments & Operations</h2>
+                                <div className="flex flex-col gap-5">
+                                    <div>
+                                        <label className="text-sm text-secondary mb-2" style={{ display: 'block' }}>Tools & Technology: ${decisions.toolsInvestment.toLocaleString()}</label>
+                                        <input type="range" min="0" max="50000" step="5000" value={decisions.toolsInvestment} onChange={(e) => setDecisions({ ...decisions, toolsInvestment: parseInt(e.target.value) })} />
+                                        <p className="text-xs text-muted mt-2">Improves efficiency for digital campaigns</p>
+                                    </div>
+                                    <div>
+                                        <label className="text-sm text-secondary mb-2" style={{ display: 'block' }}>Training & Development: ${decisions.trainingInvestment.toLocaleString()}</label>
+                                        <input type="range" min="0" max="40000" step="5000" value={decisions.trainingInvestment} onChange={(e) => setDecisions({ ...decisions, trainingInvestment: parseInt(e.target.value) })} />
+                                        <p className="text-xs text-muted mt-2">Improves quality for strategy work</p>
+                                    </div>
+                                    <div>
+                                        <label className="text-sm text-secondary mb-2" style={{ display: 'block' }}>Sales & Marketing: ${decisions.marketingSpend.toLocaleString()}</label>
+                                        <input type="range" min="0" max="60000" step="5000" value={decisions.marketingSpend} onChange={(e) => setDecisions({ ...decisions, marketingSpend: parseInt(e.target.value) })} />
+                                        <p className="text-xs text-muted mt-2">Increases market presence</p>
+                                    </div>
+                                    <div className="pt-3" style={{ borderTop: '1px solid rgba(59, 130, 246, 0.2)' }}>
+                                        <label className="flex items-center gap-3" style={{ cursor: 'pointer' }}>
+                                            <input type="checkbox" checked={decisions.processImprovement} onChange={(e) => setDecisions({ ...decisions, processImprovement: e.target.checked })} />
+                                            <span className="text-primary font-medium">Process Improvement Initiative</span>
+                                        </label>
+                                        <p className="text-xs text-muted mt-2" style={{ marginLeft: '32px' }}>Long-term efficiency gains</p>
+                                    </div>
+                                </div>
+                            </Card>
+                        </div>
+
+                        <Card className="mt-6 animate-slide-up" style={{ animationDelay: '400ms' }} glow>
+                            <div className="flex items-center justify-between" style={{ flexWrap: 'wrap', gap: '16px' }}>
+                                <div>
+                                    <h3 className="font-bold text-primary">Decision Summary</h3>
+                                    <div className="flex gap-6 text-sm mt-2">
+                                        <span className="text-secondary">Pitches: <span className="font-mono text-electric">{decisions.pitches.length}</span></span>
+                                        <span className="text-secondary">Potential Revenue: <span className="font-mono text-lime">${decisions.pitches.reduce((sum, p) => sum + p.budget * (1 - p.discount/100), 0).toLocaleString()}</span></span>
+                                        <span className="text-secondary">Investment: <span className="font-mono text-coral">${totalInvestment.toLocaleString()}</span></span>
+                                    </div>
+                                </div>
+                                <Button onClick={submitDecisions} size="lg">Submit Decisions ✓</Button>
+                            </div>
+                        </Card>
+                    </div>
+                </div>
+            );
+        };
+
+        const App = () => {
+            const [currentView, setCurrentView] = useState('home');
+            return (
+                <ThemeProvider>
+                    <GameProvider>
+                        <div>
+                            <NavBar currentView={currentView} setCurrentView={setCurrentView} />
+                            {currentView === 'home' && <HomeView setCurrentView={setCurrentView} />}
+                            {currentView === 'facilitator' && <FacilitatorView setCurrentView={setCurrentView} />}
+                            {currentView === 'team' && <TeamView setCurrentView={setCurrentView} />}
+                        </div>
+                    </GameProvider>
+                </ThemeProvider>
+            );
+        };
+
+        ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+    </script>
+</body>
 </html>

@@ -1,644 +1,996 @@
 // server/src/index.ts
-// Main Express + Socket.IO server
+// Pitch Perfect Server - Market Masters style with session tokens and heartbeat
 
 import express from 'express';
-import { createServer } from 'http';
+import http from 'http';
 import { Server } from 'socket.io';
 import cors from 'cors';
 import { v4 as uuidv4 } from 'uuid';
-import {
-  ServerToClientEvents,
-  ClientToServerEvents,
-  GameConfig,
-  GameLevel,  // ← ADD THIS
-  TeamInputs,
-  Notification,
-  LeaderboardEntry,
-} from './types';
-import { gameRepository } from './repository/GameRepository';
-import { createInitialTeamState } from './game/initialState';
+
+import { GameConfig, TeamState, TeamInputs, GameEvent, ClientOpportunity, LeaderboardEntry } from './types';
+import { GameRepository, gameRepository } from './repository/GameRepository';
+import { reportsRepository } from './repository/ReportsRepository';
+import { processQuarter, getLeaderboard, getDefaultInputs } from './game/engine';
+import { generateOpportunities } from './game/opportunities';
 import { processRandomEvents, getEventConfig } from './game/events';
+import { generateNotifications } from './game/notifications';
+import { createInitialTeamState } from './game/initialState';
 import { SeededRandom } from './utils/randomSeed';
-import { processQuarter, calculateWinner, calculatePayrollCommitment } from './game/engine';
+import { generateTeamReport, generateAllTeamReports } from './game/insights';
+import { generateFacilitatorPrompts, generateQuarterlyPrompts } from './debrief';
 
 const app = express();
-const httpServer = createServer(app);
-const io = new Server<ClientToServerEvents, ServerToClientEvents>(httpServer, {
-  cors: {
-    origin: process.env.CLIENT_URL || 'http://localhost:5173',
-    methods: ['GET', 'POST'],
-  },
-});
-
 app.use(cors());
 app.use(express.json());
 
-// Health check
-app.get('/health', (req, res) => {
-  res.json({
-    status: 'healthy',
-    games: gameRepository.getGameCount(),
-    timestamp: new Date().toISOString(),
-  });
+const server = http.createServer(app);
+
+const io = new Server(server, {
+  cors: {
+    origin: process.env.CLIENT_URL || '*',
+    methods: ['GET', 'POST'],
+  },
+  pingTimeout: 60000,
+  pingInterval: 25000,
 });
 
-// Socket.IO connection handling
-io.on('connection', (socket) => {
-  console.log(`Client connected: ${socket.id}`);
+const PORT = process.env.PORT || 3001;
 
-  // Create new game
+// =============================================================================
+// SESSION MANAGEMENT
+// =============================================================================
+
+interface TeamSession {
+  sessionToken: string;
+  teamId: string;
+  gameId: string;
+  companyName: string;
+  socketId: string | null;
+  lastSeen: number;
+  isConnected: boolean;
+}
+
+// Map: sessionToken -> TeamSession
+const teamSessions = new Map<string, TeamSession>();
+
+// Map: gameId -> Set of sessionTokens
+const gameSessions = new Map<string, Set<string>>();
+
+// Map: socketId -> sessionToken (for quick lookup on disconnect)
+const socketToSession = new Map<string, string>();
+
+function generateSessionToken(): string {
+  return uuidv4();
+}
+
+function createTeamSession(gameId: string, teamId: string, companyName: string, socketId: string): string {
+  const sessionToken = generateSessionToken();
+  
+  const session: TeamSession = {
+    sessionToken,
+    teamId,
+    gameId,
+    companyName,
+    socketId,
+    lastSeen: Date.now(),
+    isConnected: true,
+  };
+  
+  teamSessions.set(sessionToken, session);
+  socketToSession.set(socketId, sessionToken);
+  
+  // Track sessions per game
+  if (!gameSessions.has(gameId)) {
+    gameSessions.set(gameId, new Set());
+  }
+  gameSessions.get(gameId)!.add(sessionToken);
+  
+  console.log(`🎫 Session created for ${companyName} in game ${gameId}`);
+  return sessionToken;
+}
+
+function getSessionByToken(token: string): TeamSession | undefined {
+  return teamSessions.get(token);
+}
+
+function getSessionBySocketId(socketId: string): TeamSession | undefined {
+  const token = socketToSession.get(socketId);
+  return token ? teamSessions.get(token) : undefined;
+}
+
+function updateSessionSocket(sessionToken: string, socketId: string): void {
+  const session = teamSessions.get(sessionToken);
+  if (session) {
+    // Remove old socket mapping if exists
+    if (session.socketId) {
+      socketToSession.delete(session.socketId);
+    }
+    session.socketId = socketId;
+    session.lastSeen = Date.now();
+    session.isConnected = true;
+    socketToSession.set(socketId, sessionToken);
+  }
+}
+
+function markSessionDisconnected(socketId: string): void {
+  const token = socketToSession.get(socketId);
+  if (token) {
+    const session = teamSessions.get(token);
+    if (session) {
+      session.isConnected = false;
+      session.lastSeen = Date.now();
+    }
+    socketToSession.delete(socketId);
+  }
+}
+
+function getGameConnectionStatus(gameId: string): Array<{ teamId: string; companyName: string; isConnected: boolean; lastSeen: number }> {
+  const sessionTokens = gameSessions.get(gameId);
+  if (!sessionTokens) return [];
+  
+  return Array.from(sessionTokens).map(token => {
+    const session = teamSessions.get(token)!;
+    return {
+      teamId: session.teamId,
+      companyName: session.companyName,
+      isConnected: session.isConnected,
+      lastSeen: session.lastSeen,
+    };
+  });
+}
+
+// =============================================================================
+// SOCKET HANDLERS
+// =============================================================================
+
+io.on('connection', (socket) => {
+  console.log(`✅ Client connected: ${socket.id}`);
+
+  // =====================================================
+  // PING/PONG for heartbeat
+  // =====================================================
+  socket.on('ping', (callback) => {
+    if (callback) callback();
+  });
+
+  // =====================================================
+  // CREATE GAME (Facilitator)
+  // =====================================================
   socket.on('createGame', (configData, callback) => {
     try {
-      const gameId = uuidv4();
+      const gameId = uuidv4().slice(0, 8).toUpperCase();
       const randomSeed = Date.now();
       
       const config: GameConfig = {
-        ...configData,
         gameId,
+        gameName: configData.gameName || 'Pitch Perfect Game',
+        level: configData.level || 2,
+        numberOfTeams: configData.numberOfTeams || 4,
+        maxQuarters: configData.maxQuarters || 8,
         randomSeed,
-        events: getEventConfig(configData.level),
+        events: getEventConfig(configData.level || 2),
       };
 
       const game = gameRepository.createGame(config);
+      
+      // Generate initial opportunities
+      const random = new SeededRandom(randomSeed);
+      const opportunities = generateOpportunities(1, config.level, random);
+      gameRepository.setOpportunities(gameId, opportunities);
+      
+      // Join the facilitator room
       socket.join(gameId);
+      socket.join(`${gameId}-facilitator`);
       
-      console.log(`Game created: ${gameId} - ${config.gameName}`);
-      callback(gameId);
+      console.log(`🎮 Game created: ${gameId} by facilitator ${socket.id}`);
       
-      io.to(gameId).emit('gameCreated', gameId);
+      callback({ gameId });
     } catch (error) {
       console.error('Error creating game:', error);
-      socket.emit('error', 'Failed to create game');
+      callback({ error: 'Failed to create game' });
     }
   });
 
-// Join existing game
-socket.on('joinGame', (gameId: string, companyName: string, callback) => {
+  // =====================================================
+  // JOIN GAME (Team)
+  // =====================================================
+  socket.on('joinGame', (gameId: string, companyName: string, callback) => {
     try {
       const game = gameRepository.getGame(gameId);
+      
       if (!game) {
-        socket.emit('error', 'Game not found');
+        callback({ error: 'Game not found. Please check the Game ID.' });
         return;
       }
-
-      // Create new team state
-      const random = new SeededRandom(Date.now() + Math.random());
-      const teamState = createInitialTeamState(
-        uuidv4(),           // teamId
-        companyName,        // companyName
-        game.config.level as GameLevel,  // level
-        random              // random (was missing!)
-      );
-
-      // Set the team's quarter to match the game
-      teamState.quarter = game.currentQuarter;      
       
-      // Add team to game
+      if (game.gameEnded) {
+        callback({ error: 'Game has ended' });
+        return;
+      }
+      
+      // Check if team name already exists
+      const existingTeams = gameRepository.getAllTeams(gameId);
+      const existingTeam = existingTeams.find(t => 
+        t.companyName.toLowerCase() === companyName.toLowerCase()
+      );
+      
+      if (existingTeam) {
+        callback({ error: 'Agency name already taken. Please choose a different name.' });
+        return;
+      }
+      
+      // Check max teams
+      if (existingTeams.length >= game.config.numberOfTeams) {
+        callback({ error: `Maximum ${game.config.numberOfTeams} teams allowed` });
+        return;
+      }
+      
+      // Create team
+      const teamId = uuidv4().slice(0, 8).toUpperCase();
+      const random = new SeededRandom(game.config.randomSeed + existingTeams.length);
+      const teamState = createInitialTeamState(teamId, companyName, game.config.level, random);
+      
       gameRepository.addTeam(gameId, teamState);
+      
+      // Create session
+      const sessionToken = createTeamSession(gameId, teamId, companyName, socket.id);
       
       // Join socket rooms
       socket.join(gameId);
-      socket.join(teamState.teamId);
+      socket.join(`${gameId}-${teamId}`);
       
-      console.log(`Team joined: ${companyName} -> ${gameId}`);
+      console.log(`👥 Team joined: ${companyName} (${teamId}) in game ${gameId}`);
       
-      io.to(gameId).emit('inputsSubmitted');
-      callback(teamState);
+      // Notify facilitator
+      io.to(`${gameId}-facilitator`).emit('teamJoined', { 
+        teamId, 
+        companyName,
+        connectionStatus: getGameConnectionStatus(gameId),
+      });
+      
+      // Get current opportunities
+      const opportunities = gameRepository.getOpportunities(gameId);
+      const activeEvents = gameRepository.getActiveEvents(gameId);
+      
+      callback({ 
+        success: true,
+        teamState,
+        sessionToken,
+        opportunities,
+        activeEvents,
+      });
     } catch (error) {
       console.error('Error joining game:', error);
-      socket.emit('error', 'Failed to join game');
+      callback({ error: 'Failed to join game' });
     }
   });
 
-  // Submit team inputs for current quarter
-  socket.on('submitInputs', (gameId, teamId, inputs) => {
+  // =====================================================
+  // RECONNECT TEAM (Using session token)
+  // =====================================================
+  socket.on('reconnectWithToken', (sessionToken: string, callback) => {
+    try {
+      const session = getSessionByToken(sessionToken);
+      
+      if (!session) {
+        callback({ error: 'Session expired. Please rejoin the game.' });
+        return;
+      }
+      
+      const { gameId, teamId } = session;
+      const game = gameRepository.getGame(gameId);
+      
+      if (!game) {
+        callback({ error: 'Game no longer exists' });
+        return;
+      }
+      
+      const teamState = gameRepository.getTeam(gameId, teamId);
+      
+      if (!teamState) {
+        callback({ error: 'Team no longer exists' });
+        return;
+      }
+      
+      // Update session with new socket
+      updateSessionSocket(sessionToken, socket.id);
+      
+      // Rejoin socket rooms
+      socket.join(gameId);
+      socket.join(`${gameId}-${teamId}`);
+      
+      const opportunities = gameRepository.getOpportunities(gameId);
+      const activeEvents = gameRepository.getActiveEvents(gameId);
+      
+      console.log(`🔄 Team reconnected: ${session.companyName} (${teamId}) in game ${gameId}`);
+      
+      // Notify facilitator of reconnection
+      io.to(`${gameId}-facilitator`).emit('teamReconnected', {
+        teamId,
+        companyName: session.companyName,
+        connectionStatus: getGameConnectionStatus(gameId),
+      });
+      
+      callback({
+        success: true,
+        teamState,
+        gameId,
+        opportunities,
+        activeEvents,
+        gameEnded: game.gameEnded,
+      });
+    } catch (error) {
+      console.error('Error reconnecting:', error);
+      callback({ error: 'Failed to reconnect' });
+    }
+  });
+
+  // =====================================================
+  // FACILITATOR RECONNECT
+  // =====================================================
+  socket.on('reconnectFacilitator', (gameId: string, callback) => {
     try {
       const game = gameRepository.getGame(gameId);
+      
+      if (!game) {
+        if (callback) callback({ error: 'Game not found' });
+        return;
+      }
+      
+      socket.join(gameId);
+      socket.join(`${gameId}-facilitator`);
+      
+      const teams = gameRepository.getAllTeams(gameId);
+      const opportunities = gameRepository.getOpportunities(gameId);
+      const activeEvents = gameRepository.getActiveEvents(gameId);
+      
+      console.log(`🔄 Facilitator reconnected to game ${gameId}`);
+      
+      if (callback) {
+        callback({
+          success: true,
+          gameState: {
+            config: game.config,
+            currentQuarter: game.currentQuarter,
+            teams,
+            opportunities,
+            activeEvents,
+            allTeamsSubmitted: game.allTeamsSubmitted,
+            gameStarted: game.gameStarted,
+            gameEnded: game.gameEnded,
+            winner: game.winner,
+            connectionStatus: getGameConnectionStatus(gameId),
+          },
+        });
+      }
+    } catch (error) {
+      console.error('Error reconnecting facilitator:', error);
+      if (callback) callback({ error: 'Failed to reconnect' });
+    }
+  });
+
+  // =====================================================
+  // GET GAME STATE (Facilitator)
+  // =====================================================
+  socket.on('getGameState', (gameId: string, callback) => {
+    try {
+      const game = gameRepository.getGame(gameId);
+      
+      if (!game) {
+        callback({ error: 'Game not found' });
+        return;
+      }
+      
+      const teams = gameRepository.getAllTeams(gameId);
+      const opportunities = gameRepository.getOpportunities(gameId);
+      const activeEvents = gameRepository.getActiveEvents(gameId);
+      
+      callback({
+        config: game.config,
+        currentQuarter: game.currentQuarter,
+        teams,
+        opportunities,
+        activeEvents,
+        allTeamsSubmitted: game.allTeamsSubmitted,
+        gameStarted: game.gameStarted,
+        gameEnded: game.gameEnded,
+        winner: game.winner,
+        connectionStatus: getGameConnectionStatus(gameId),
+      });
+    } catch (error) {
+      console.error('Error getting game state:', error);
+      callback({ error: 'Failed to get game state' });
+    }
+  });
+
+  // =====================================================
+  // GET TEAM STATE
+  // =====================================================
+  socket.on('getTeamState', (gameId: string, teamId: string, callback) => {
+    try {
+      const teamState = gameRepository.getTeam(gameId, teamId);
+      
+      if (!teamState) {
+        callback({ error: 'Team not found' });
+        return;
+      }
+      
+      const opportunities = gameRepository.getOpportunities(gameId);
+      const activeEvents = gameRepository.getActiveEvents(gameId);
+      
+      callback({ 
+        teamState,
+        opportunities,
+        activeEvents,
+      });
+    } catch (error) {
+      console.error('Error getting team state:', error);
+      callback({ error: 'Failed to get team state' });
+    }
+  });
+
+  // =====================================================
+  // SUBMIT INPUTS (Team)
+  // =====================================================
+  socket.on('submitInputs', (gameId: string, teamId: string, inputs: TeamInputs, callback) => {
+    try {
       const team = gameRepository.getTeam(gameId, teamId);
       
-      if (!game || !team) {
-        socket.emit('error', 'Game or team not found');
+      if (!team) {
+        if (callback) callback({ error: 'Team not found' });
         return;
       }
-
-          // ← ADD THIS CHECK
-      if (game.gameEnded) {
-        socket.emit('error', 'Cannot submit inputs - game has ended');
+      
+      if (team.submittedThisQuarter) {
+        if (callback) callback({ error: 'Already submitted this quarter' });
         return;
       }
-
-      if (team.isBankrupt) {
-        socket.emit('error', 'Cannot submit inputs - team is bankrupt');
-        return;
-      }
-
- // ← ADD THIS CHECK HERE
-    if (team.isBankrupt) {
-      socket.emit('error', 'Cannot submit inputs - team is bankrupt');
-      return;
-    }
-      // Update team's current inputs and mark as submitted
+      
+      // Update team with inputs
       gameRepository.updateTeam(gameId, teamId, {
         currentInputs: inputs,
         submittedThisQuarter: true,
       });
-
-      console.log(`Inputs submitted: ${team.companyName} Q${game.currentQuarter}`);
-      io.to(gameId).emit('inputsSubmitted', teamId);
-
+      
+      console.log(`📤 Team ${team.companyName} submitted inputs for Q${team.quarter}`);
+      
+      // Notify facilitator
+      io.to(`${gameId}-facilitator`).emit('inputsSubmitted', { teamId, companyName: team.companyName });
+      
       // Check if all teams have submitted
-      if (gameRepository.checkAllTeamsSubmitted(gameId)) {
-        console.log(`All teams submitted for Q${game.currentQuarter}, processing...`);
-        processQuarterForAllTeams(gameId);
+      const allSubmitted = gameRepository.checkAllTeamsSubmitted(gameId);
+      if (allSubmitted) {
+        io.to(`${gameId}-facilitator`).emit('allTeamsSubmitted');
+        console.log(`✅ All teams submitted in game ${gameId}`);
       }
+      
+      if (callback) callback({ success: true });
     } catch (error) {
       console.error('Error submitting inputs:', error);
-      socket.emit('error', 'Failed to submit inputs');
+      if (callback) callback({ error: 'Failed to submit inputs' });
     }
   });
 
-  // Start new quarter (facilitator action)
-  socket.on('startQuarter', (gameId) => {
+  // =====================================================
+  // PROCESS QUARTER (Facilitator)
+  // =====================================================
+  socket.on('processQuarter', (gameId: string, callback) => {
     try {
       const game = gameRepository.getGame(gameId);
-      
       if (!game) {
-        socket.emit('error', 'Game not found');
+        if (callback) callback({ error: 'Game not found' });
         return;
       }
-
-      if (game.currentQuarter >= game.config.maxQuarters) {
-        endGame(gameId);
-        return;
-      }
-
-      const nextQuarter = game.currentQuarter + 1;
-      gameRepository.updateGame(gameId, { currentQuarter: nextQuarter });
-
-      // Reset submission status for all teams
-      game.teams.forEach((team) => {
-        gameRepository.updateTeam(gameId, team.teamId, { submittedThisQuarter: false });
+      
+      const teams = gameRepository.getAllTeams(gameId);
+      const opportunities = gameRepository.getOpportunities(gameId);
+      const activeEvents = gameRepository.getActiveEvents(gameId);
+      const random = new SeededRandom(game.config.randomSeed + game.currentQuarter);
+      
+      console.log(`⚙️ Processing Q${game.currentQuarter} for game ${gameId}`);
+      
+      // Process each team
+      teams.forEach(team => {
+        if (team.isBankrupt) return;
+        
+        const updatedTeam = processQuarter(
+          team,
+          team.currentInputs,
+          teams,
+          opportunities,
+          activeEvents,
+          game.config.level,
+          random
+        );
+        
+        gameRepository.updateTeam(gameId, team.teamId, updatedTeam);
+        
+        // Generate notifications
+        const notifications = generateNotifications(updatedTeam, activeEvents);
+        
+        // Send results to team
+        io.to(`${gameId}-${team.teamId}`).emit('resultsReady', {
+          teamState: updatedTeam,
+          notifications,
+        });
       });
 
-      const marketBrief = generateMarketBrief(game, nextQuarter);
+      // Generate debrief prompts for facilitator
+      const updatedTeams = gameRepository.getAllTeams(gameId);
+      const gameStateForDebrief = {
+        config: game.config,
+        currentQuarter: game.currentQuarter,
+        teams: new Map(updatedTeams.map(t => [t.teamId, t])),
+        activeEvents,
+        opportunities,
+        allTeamsSubmitted: game.allTeamsSubmitted,
+        gameStarted: game.gameStarted,
+        gameEnded: game.gameEnded,
+      };
+      const debriefPrompts = generateQuarterlyPrompts(gameStateForDebrief, game.currentQuarter);
+      io.to(`${gameId}-facilitator`).emit('debrief_prompts', debriefPrompts);
+      console.log(`📋 Debrief prompts sent for Q${game.currentQuarter}`);
       
-      console.log(`Starting Q${nextQuarter} for game ${gameId}`);
-      io.to(gameId).emit('quarterStarted', nextQuarter, marketBrief);
+      // Advance quarter
+      const newQuarter = game.currentQuarter + 1;
+      
+      // Check if game should end
+      if (newQuarter > game.config.maxQuarters) {
+        endGame(gameId);
+        if (callback) callback({ success: true, gameEnded: true });
+        return;
+      }
+      
+      // Generate new opportunities and events for next quarter
+      const newRandom = new SeededRandom(game.config.randomSeed + newQuarter);
+      const newOpportunities = generateOpportunities(newQuarter, game.config.level, newRandom);
+      const newEvents = processRandomEvents(newQuarter, game.config, activeEvents, newRandom);
+      
+      gameRepository.setOpportunities(gameId, newOpportunities);
+      gameRepository.setActiveEvents(gameId, newEvents);
+      gameRepository.resetTeamsForNewQuarter(gameId);
+      gameRepository.updateGame(gameId, { currentQuarter: newQuarter });
+      
+      // Notify all clients about new quarter
+      const marketBrief = generateMarketBrief(game, newQuarter);
+      io.to(gameId).emit('quarterStarted', {
+        quarter: newQuarter,
+        brief: marketBrief,
+        events: newEvents,
+        opportunities: newOpportunities,
+      });
+      
+      console.log(`📅 Quarter ${newQuarter} started in game ${gameId}`);
+      
+      if (callback) callback({ success: true, newQuarter });
     } catch (error) {
-      console.error('Error starting quarter:', error);
-      socket.emit('error', 'Failed to start quarter');
+      console.error('Error processing quarter:', error);
+      if (callback) callback({ error: 'Failed to process quarter' });
     }
   });
 
-  // End game early
-  socket.on('endGame', (gameId) => {
+  // =====================================================
+  // END GAME (Facilitator)
+  // =====================================================
+  socket.on('endGame', (gameId: string, callback) => {
     try {
       endGame(gameId);
+      if (callback) callback({ success: true });
     } catch (error) {
       console.error('Error ending game:', error);
-      socket.emit('error', 'Failed to end game');
+      if (callback) callback({ error: 'Failed to end game' });
     }
   });
 
- // Get current game state
-  socket.on('getGameState', (gameId, callback) => {
-    try {
-      const game = gameRepository.getGame(gameId);
-      if (game) {
-        // Convert teams Map and activeEvents to arrays before sending
-        const gameStateToSend = {
-          ...game,
-          teams: Array.from(game.teams.values()),
-          activeEvents: Array.isArray(game.activeEvents) ? game.activeEvents : [],
-        };
-        callback(gameStateToSend as any); // ← ADD 'as any' HERE
-      } else {
-        socket.emit('error', 'Game not found');
-      }
-    } catch (error) {
-      console.error('Error getting game state:', error);
-      socket.emit('error', 'Failed to get game state');
-    }
-  });
-
-  // Get current team state
-  socket.on('getTeamState', (gameId: string, teamId: string, callback) => {
-    try {
-      const team = gameRepository.getTeam(gameId, teamId);
-      if (team) {
-        callback(team);
-      } else {
-        socket.emit('error', 'Team not found');
-      }
-    } catch (error) {
-      console.error('Error getting team state:', error);
-      socket.emit('error', 'Failed to get team state');
-    }
-  });
-
-  // Get current team state
-  socket.on('getTeamState', (gameId: string, teamId: string, callback) => {
-    try {
-      const team = gameRepository.getTeam(gameId, teamId);
-      if (team) {
-        callback(team);
-      } else {
-        socket.emit('error', 'Team not found');
-      }
-    } catch (error) {
-      console.error('Error getting team state:', error);
-      socket.emit('error', 'Failed to get team state');
-    }
-  });
-
-  // ← ADD THESE TWO NEW HANDLERS HERE
-
-  // Export game for backup
-  socket.on('exportGame', (gameId: string, callback) => {
-    try {
-      const game = gameRepository.getGame(gameId);
-      if (game) {
-        // Convert Map to object for JSON serialization
-        const exportData = {
-          ...game,
-          teams: Array.from(game.teams.entries()).map(([teamId, team]) => ({
-            teamId,
-            ...team,
-          })),
-          exportedAt: new Date().toISOString(),
-          version: '1.0',
-        };
-        console.log(`Game exported: ${gameId}`);
-        callback(exportData);
-      } else {
-        socket.emit('error', 'Game not found');
-      }
-    } catch (error) {
-      console.error('Error exporting game:', error);
-      socket.emit('error', 'Failed to export game');
-    }
-  });
-
-  // Import game from backup
-  socket.on('importGame', (gameId: string, gameData: any, callback) => {
-    try {
-      // Convert teams array back to Map
-      const teamsMap = new Map();
-      gameData.teams.forEach((team: any) => {
-        const { teamId, ...teamData } = team;
-        teamsMap.set(teamId, teamData);
-      });
-
-      const restoredGame = {
-        ...gameData,
-        teams: teamsMap,
-      };
-
-      // Replace the game in repository - use updateGame instead
-      gameRepository.updateGame(gameId, restoredGame as any);
-      
-      console.log(`Game restored: ${gameId} from ${gameData.exportedAt}`);
-      
-      // Notify all clients to refresh
-      io.to(gameId).emit('gameRestored');
-      
-      callback({ success: true });
-    } catch (error) {
-      console.error('Error importing game:', error);
-      socket.emit('error', 'Failed to import game');
-      callback({ success: false, error: 'Failed to restore game' });
-    }
-  });
-
-  // ← ADD MANUAL CONTROL HANDLERS HERE
-
-  // Force refresh all teams (emergency sync)
+  // =====================================================
+  // FORCE REFRESH ALL TEAMS
+  // =====================================================
   socket.on('forceRefreshAllTeams', (gameId: string) => {
-    try {
-      console.log(`Facilitator forcing refresh for all teams in game ${gameId}`);
-      io.to(gameId).emit('forceRefresh');
-    } catch (error) {
-      console.error('Error forcing refresh:', error);
-      socket.emit('error', 'Failed to force refresh');
-    }
+    console.log(`🔄 Force refresh triggered for game ${gameId}`);
+    io.to(gameId).emit('forceRefresh');
   });
 
-  // Reset team submission status
+  // =====================================================
+  // RESET TEAM SUBMISSION
+  // =====================================================
   socket.on('resetTeamSubmission', (gameId: string, teamId: string, callback) => {
     try {
       const team = gameRepository.getTeam(gameId, teamId);
-      if (team) {
-        gameRepository.updateTeam(gameId, teamId, { submittedThisQuarter: false });
-        console.log(`Reset submission for team ${team.companyName}`);
-        io.to(gameId).emit('inputsSubmitted'); // Notify facilitator to refresh
-        callback({ success: true });
-      } else {
-        callback({ success: false, error: 'Team not found' });
+      if (!team) {
+        callback({ error: 'Team not found' });
+        return;
       }
+      
+      gameRepository.updateTeam(gameId, teamId, {
+        submittedThisQuarter: false,
+        currentInputs: getDefaultInputs(),
+      });
+      
+      // Notify the team
+      io.to(`${gameId}-${teamId}`).emit('submissionReset');
+      
+      console.log(`🔄 Reset submission for ${team.companyName} in game ${gameId}`);
+      callback({ success: true });
     } catch (error) {
       console.error('Error resetting submission:', error);
-      callback({ success: false, error: 'Failed to reset submission' });
+      callback({ error: 'Failed to reset submission' });
     }
   });
 
-// Force advance to next quarter (emergency skip)
+  // =====================================================
+  // FORCE ADVANCE QUARTER
+  // =====================================================
   socket.on('forceAdvanceQuarter', (gameId: string, callback) => {
     try {
       const game = gameRepository.getGame(gameId);
       if (!game) {
-        callback({ success: false, error: 'Game not found' });
+        callback({ error: 'Game not found' });
         return;
       }
-
-      if (game.currentQuarter >= game.config.maxQuarters) {
-        callback({ success: false, error: 'Game is already at max quarters' });
-        return;
-      }
-
-      console.log(`Facilitator forcing quarter processing for game ${gameId}`);
       
-      // Just run the normal quarter processing
-      processQuarterForAllTeams(gameId);
+      // Auto-submit default inputs for teams that haven't submitted
+      const teams = gameRepository.getAllTeams(gameId);
+      teams.forEach(team => {
+        if (!team.submittedThisQuarter && !team.isBankrupt) {
+          gameRepository.updateTeam(gameId, team.teamId, {
+            submittedThisQuarter: true,
+            currentInputs: team.currentInputs || getDefaultInputs(),
+          });
+        }
+      });
       
-      callback({ success: true });
+      // Now process the quarter
+      socket.emit('processQuarter', gameId, callback);
     } catch (error) {
-      console.error('Error forcing quarter advance:', error);
-      callback({ success: false, error: 'Failed to advance quarter' });
+      console.error('Error force advancing:', error);
+      callback({ error: 'Failed to force advance' });
     }
   });
 
-    // Ping handler for latency measurement
-  socket.on('ping', (callback) => {
-    callback(); // Simply respond immediately
+  // =====================================================
+  // EXPORT/IMPORT GAME
+  // =====================================================
+  socket.on('exportGame', (gameId: string, callback) => {
+    try {
+      const exportData = gameRepository.exportGame(gameId);
+      if (!exportData) {
+        callback({ error: 'Game not found' });
+        return;
+      }
+      callback({ success: true, data: exportData });
+    } catch (error) {
+      console.error('Error exporting game:', error);
+      callback({ error: 'Failed to export game' });
+    }
   });
 
-
-// Reconnect team to rooms after navigation
-  socket.on('reconnectTeam', (gameId: string, teamId: string) => {
-    socket.join(gameId);
-    socket.join(teamId);
-    console.log(`Team reconnected to rooms: ${teamId} -> ${gameId}`);
+  socket.on('importGame', (gameId: string, data: any, callback) => {
+    try {
+      const success = gameRepository.importGame(gameId, data);
+      if (success) {
+        io.to(gameId).emit('gameRestored');
+        callback({ success: true });
+      } else {
+        callback({ error: 'Failed to import game data' });
+      }
+    } catch (error) {
+      console.error('Error importing game:', error);
+      callback({ error: 'Failed to import game' });
+    }
   });
 
-  // Reconnect facilitator to game room
-  socket.on('reconnectFacilitator', (gameId: string) => {
-    socket.join(gameId);
-    console.log(`Facilitator reconnected to game: ${gameId}`);
+  // =====================================================
+  // TEAM REPORTS
+  // =====================================================
+  socket.on('generateTeamReport', (gameId: string, teamId: string, callback) => {
+    try {
+      const teams = gameRepository.getAllTeams(gameId);
+      const team = teams.find(t => t.teamId === teamId);
+      
+      if (!team) {
+        callback({ error: 'Team not found' });
+        return;
+      }
+      
+      // Calculate rank
+      const sortedTeams = [...teams].sort((a, b) => 
+        (b.cumulativeProfit || 0) - (a.cumulativeProfit || 0)
+      );
+      const rank = sortedTeams.findIndex(t => t.teamId === teamId) + 1;
+      
+      const report = generateTeamReport(team, teams, rank);
+      callback({ success: true, report });
+    } catch (error) {
+      console.error('Error generating team report:', error);
+      callback({ error: 'Failed to generate report' });
+    }
   });
 
-  socket.on('disconnect', () => {
-    console.log(`Client disconnected: ${socket.id}`);
+  socket.on('generateAllReports', (gameId: string, callback) => {
+    try {
+      const teams = gameRepository.getAllTeams(gameId);
+      
+      if (teams.length === 0) {
+        callback({ error: 'No teams found' });
+        return;
+      }
+      
+      const reports = generateAllTeamReports(teams);
+      callback({ success: true, reports });
+    } catch (error) {
+      console.error('Error generating all reports:', error);
+      callback({ error: 'Failed to generate reports' });
+    }
+  });
+
+  // =====================================================
+  // SAVED REPORTS ACCESS
+  // =====================================================
+  socket.on('getSavedReports', (gameId: string, callback) => {
+    try {
+      const savedReports = reportsRepository.getReports(gameId);
+      
+      if (!savedReports) {
+        callback({ error: 'No saved reports found for this game' });
+        return;
+      }
+      
+      callback({ success: true, data: savedReports });
+    } catch (error) {
+      console.error('Error getting saved reports:', error);
+      callback({ error: 'Failed to get saved reports' });
+    }
+  });
+
+  socket.on('getSavedTeamReport', (gameId: string, teamId: string, callback) => {
+    try {
+      const report = reportsRepository.getTeamReport(gameId, teamId);
+      
+      if (!report) {
+        callback({ error: 'Report not found' });
+        return;
+      }
+      
+      callback({ success: true, report });
+    } catch (error) {
+      console.error('Error getting saved team report:', error);
+      callback({ error: 'Failed to get report' });
+    }
+  });
+
+  socket.on('listSavedReports', (callback) => {
+    try {
+      const list = reportsRepository.listReports();
+      callback({ success: true, reports: list });
+    } catch (error) {
+      console.error('Error listing reports:', error);
+      callback({ error: 'Failed to list reports' });
+    }
+  });
+
+  // =====================================================
+  // GET CONNECTION STATUS
+  // =====================================================
+  socket.on('getConnectionStatus', (gameId: string, callback) => {
+    try {
+      const status = getGameConnectionStatus(gameId);
+      callback({ success: true, connectionStatus: status });
+    } catch (error) {
+      console.error('Error getting connection status:', error);
+      callback({ error: 'Failed to get connection status' });
+    }
+  });
+
+  // =====================================================
+  // HEARTBEAT FROM TEAM
+  // =====================================================
+  socket.on('heartbeat', (sessionToken: string) => {
+    const session = getSessionByToken(sessionToken);
+    if (session) {
+      session.lastSeen = Date.now();
+      session.isConnected = true;
+    }
+  });
+
+  // =====================================================
+  // DISCONNECT
+  // =====================================================
+  socket.on('disconnect', (reason) => {
+    console.log(`❌ Client disconnected: ${socket.id} (${reason})`);
+    
+    const session = getSessionBySocketId(socket.id);
+    if (session) {
+      markSessionDisconnected(socket.id);
+      
+      // Notify facilitator
+      io.to(`${session.gameId}-facilitator`).emit('teamDisconnected', {
+        teamId: session.teamId,
+        companyName: session.companyName,
+        connectionStatus: getGameConnectionStatus(session.gameId),
+      });
+      
+      console.log(`📴 Team ${session.companyName} disconnected from game ${session.gameId}`);
+    }
   });
 });
 
-/**
- * Process quarter calculations for all teams
- */
-function processQuarterForAllTeams(gameId: string): void {
-  const game = gameRepository.getGame(gameId);
-  if (!game) return;
+// =============================================================================
+// HELPER FUNCTIONS
+// =============================================================================
 
-  const random = new SeededRandom(game.config.randomSeed + game.currentQuarter);
-  const allTeams = gameRepository.getAllTeams(gameId);
-
-  // Process random events
-   const updatedEvents = processRandomEvents(
-    game.currentQuarter,
-    game.config,
-    game.activeEvents,
-    random
-  );
-  
-  // DEBUG: Log active events for this quarter
-  const activeEventTypes = updatedEvents.filter(e => e.active).map(e => e.type);
-  console.log(`Q${game.currentQuarter} Active Events for ALL teams:`, activeEventTypes);
-  
-  gameRepository.updateGame(gameId, { activeEvents: updatedEvents });
-
-  // Process each team
-  allTeams.forEach((team) => {
-    try {
-      // Deep clone events to prevent mutation
-      const teamEvents = JSON.parse(JSON.stringify(updatedEvents));
-      
-      // DEBUG: Log what each team receives
-      console.log(`Processing ${team.companyName}: Q${team.quarter}, Events:`, teamEvents.filter((e: any) => e.active).map((e: any) => e.type));
-      
-      const updatedTeam = processQuarter(
-        team,
-        team.currentInputs,
-        allTeams,
-        teamEvents,  // ← Use cloned events instead of updatedEvents
-        game.config.level,
-        random
-      );
-
-      gameRepository.updateTeam(gameId, team.teamId, updatedTeam);
-
-      // Generate notifications with cloned events
-      const notifications = generateNotifications(updatedTeam, teamEvents);
-
-      // Send results to team
-      io.to(team.teamId).emit('resultsReady', updatedTeam, notifications);
-      
-      console.log(`Results ready: ${team.companyName} Q${game.currentQuarter}`);
-    } catch (error) {
-      console.error(`Error processing team ${team.companyName}:`, error);
-    }
-  });
-
-  const nextQuarter = game.currentQuarter + 1;
-  gameRepository.updateGame(gameId, { currentQuarter: nextQuarter });
-  
-  allTeams.forEach((team) => {
-    gameRepository.updateTeam(gameId, team.teamId, {
-      submittedThisQuarter: false,
-      quarter: nextQuarter,
-    });
-  });
-
-  console.log(`Advanced to Q${nextQuarter}`);
-  
-  // ← ADD THIS: Explicitly notify ALL teams AND game room
-  const marketBrief = generateMarketBrief(game, nextQuarter);
-  io.to(gameId).emit('quarterStarted', nextQuarter, marketBrief);
-  
-  // Also send to each team individually to ensure they get it
-  allTeams.forEach((team) => {
-    io.to(team.teamId).emit('quarterStarted', nextQuarter, marketBrief);
-  });
-
-  // Check if game should end
-  if (nextQuarter > game.config.maxQuarters) {
-    endGame(gameId);
-  }
-
-  // Check if game should end
-  if (nextQuarter > game.config.maxQuarters) {  // ← CHANGED >= to > and use nextQuarter
-    endGame(gameId);
-  }
-}
-
-/**
- * End game and calculate winner
- */
 function endGame(gameId: string): void {
   const game = gameRepository.getGame(gameId);
   if (!game) return;
 
   const allTeams = gameRepository.getAllTeams(gameId);
-  const winnerId = calculateWinner(allTeams);
+  const leaderboard = getLeaderboard(allTeams);
+  const winnerId = leaderboard.length > 0 ? leaderboard[0].teamId : '';
   
   gameRepository.updateGame(gameId, {
     gameEnded: true,
     winner: winnerId,
   });
 
-  // Calculate leaderboard
-  const leaderboard: LeaderboardEntry[] = allTeams.map((team) => {
-    const q8Income = team.incomeStatements[7] || team.incomeStatements[team.incomeStatements.length - 1];
-    const q1Units = team.incomeStatements[0].unitsSold.total;
-    const q8Units = q8Income.unitsSold.total;
-    const growth = ((q8Units - q1Units) / q1Units) * 100;
-    
-    const totalQ8Revenue = allTeams.reduce(
-      (sum, t) => sum + (t.incomeStatements[7]?.netRevenue || t.incomeStatements[t.incomeStatements.length - 1].netRevenue),
-      0
-    );
-    const marketShare = (q8Income.netRevenue / totalQ8Revenue) * 100;
-    const cash = team.balanceSheets[team.balanceSheets.length - 1].cash;
+  const winnerName = allTeams.find(t => t.teamId === winnerId)?.companyName || 'Unknown';
+  console.log(`🏆 Game ended: ${gameId}. Winner: ${winnerName}`);
 
-    return {
-      teamId: team.teamId,
-      companyName: team.companyName,
-      cumulativeProfit: team.cumulativeProfit,
-      marketShare,
-      overallGrowth: growth,
-      cashOnHand: cash,
-      totalScore: 0, // Will be calculated client-side for display
-    };
-  });
-
-  leaderboard.sort((a, b) => b.cumulativeProfit - a.cumulativeProfit);
-
-  console.log(`Game ended: ${gameId}. Winner: ${game.teams.get(winnerId)?.companyName}`);
+  // Generate final debrief prompts
+  const opportunities = gameRepository.getOpportunities(gameId);
+  const activeEvents = gameRepository.getActiveEvents(gameId);
+  const gameStateForDebrief = {
+    config: game.config,
+    currentQuarter: game.currentQuarter,
+    teams: new Map(allTeams.map(t => [t.teamId, t])),
+    activeEvents,
+    opportunities,
+    allTeamsSubmitted: game.allTeamsSubmitted,
+    gameStarted: game.gameStarted,
+    gameEnded: true,
+  };
+  const finalDebrief = generateFacilitatorPrompts(gameStateForDebrief);
+  io.to(`${gameId}-facilitator`).emit('final_debrief', finalDebrief);
+  console.log(`📋 Final debrief prompts sent for game ${gameId}`);
+  
+  // Auto-generate and save reports
+  try {
+    const reports = generateAllTeamReports(allTeams);
+    const gameName = game.config?.gameName || `Game ${gameId}`;
+    reportsRepository.saveReports(gameId, gameName, winnerName, reports);
+    console.log(`📊 Reports saved for game ${gameId}`);
+  } catch (error) {
+    console.error(`Error saving reports for game ${gameId}:`, error);
+  }
+  
   io.to(gameId).emit('gameEnded', leaderboard);
 }
 
-/**
- * Generate market brief for quarter
- */
 function generateMarketBrief(game: any, quarter: number): string {
   let brief = `**Quarter ${quarter} Market Brief**\n\n`;
-  brief += `The bicycle market continues to evolve with ${game.teams.size} competitors vying for market share.\n\n`;
+  brief += `The agency landscape continues to evolve.\n\n`;
+  
+  if (quarter === 2) {
+    brief += `💡 **Tip**: Consider investing in tools and training to improve your win rates.\n\n`;
+  }
   
   if (quarter === 3 || quarter === 4) {
-    brief += `💡 **Strategic Opportunity**: Consider expanding capacity with a second factory ($50M investment).\n\n`;
+    brief += `📈 **Growth Phase**: Now is a good time to expand your team and market presence.\n\n`;
   }
   
-  if (quarter >= 4) {
-    brief += `⚠️ **Market Conditions**: Be prepared for potential disruptions in Q${quarter}-Q6.\n\n`;
+  if (quarter >= 5) {
+    brief += `⚠️ **Late Game**: Focus on profitability and protecting your reputation.\n\n`;
   }
   
-  if (quarter === 5) {
-    brief += `🏦 **Debt Covenant**: All Q1 convertible debt must be repaid this quarter.\n\n`;
+  if (quarter === 7) {
+    brief += `🏁 **Final Stretch**: Last chance to make strategic moves!\n\n`;
   }
   
-  if (quarter === 8) {
-    brief += `🏁 **Final Quarter**: This is your last chance to maximize profit, market share, and cash position!\n\n`;
-  }
-
   return brief;
 }
 
-/**
- * Generate notifications for team
- */
-function generateNotifications(team: any, events: any[]): Notification[] {
-  const notifications: Notification[] = [];
-  const latestIncome = team.incomeStatements[team.incomeStatements.length - 1];
+// =============================================================================
+// HEALTH CHECK
+// =============================================================================
 
-  // Profit notification
-  if (latestIncome.netIncome > 0) {
-    notifications.push({
-      id: uuidv4(),
-      quarter: team.quarter,
-      type: 'success',
-      title: 'Profitable Quarter',
-      message: `Net income: $${(latestIncome.netIncome / 1000000).toFixed(2)}M`,
-      timestamp: Date.now(),
-    });
-  } else {
-    notifications.push({
-      id: uuidv4(),
-      quarter: team.quarter,
-      type: 'warning',
-      title: 'Loss This Quarter',
-      message: `Net loss: $${Math.abs(latestIncome.netIncome / 1000000).toFixed(2)}M`,
-      timestamp: Date.now(),
-    });
-  }
-// Payroll commitment notification
-  const payrollCommitment = calculatePayrollCommitment(
-    team.currentInputs,
-    latestIncome.netRevenue,
-    team.hasFactory2
-  );
-  
-  notifications.push({
-    id: uuidv4(),
-    quarter: team.quarter,
-    type: 'info',
-    title: 'Next Quarter Payroll',
-    message: `💼 Estimated payroll commitment: $${(payrollCommitment / 1000000).toFixed(2)}M. Ensure sufficient cash to avoid bankruptcy.`,
-    timestamp: Date.now(),
+app.get('/health', (req, res) => {
+  res.json({ 
+    status: 'ok', 
+    games: gameRepository.getGameCount(),
+    sessions: teamSessions.size,
   });
+});
 
-  // ← ADD FACTORY 2 NOTIFICATION HERE
-  // Factory 2 opportunity notification (Q3 and Q4 only, Level 3 only)
-  if ((team.quarter === 3 || team.quarter === 4) && !team.hasFactory2 && team.level === 3) {
-    notifications.push({
-      id: uuidv4(),
-      quarter: team.quarter,
-      type: 'info',
-      title: '🏭 Factory Expansion Available',
-      message: `You can now invest $50M to build a second factory, doubling your production capacity to 100,000 units per quarter. This opportunity is only available in Q${team.quarter === 3 ? '3 and Q4' : '4'}.`,
-      timestamp: Date.now(),
-    });
+// =============================================================================
+// REPORTS API
+// =============================================================================
+
+// List all available reports
+app.get('/api/reports', (req, res) => {
+  try {
+    const list = reportsRepository.listReports();
+    res.json({ success: true, reports: list });
+  } catch (error) {
+    res.status(500).json({ error: 'Failed to list reports' });
   }
+});
 
-  // Event notifications
-  events.forEach((event) => {
-    if (event.active) {
-      let message = '';
-      switch (event.type) {
-        case 'laborStrike':
-          message = '⚠️ Labor strike! Production capacity reduced by 50%.';
-          break;
-        case 'materialPriceIncrease':
-          message = '📈 Raw material prices increased by 20%.';
-          break;
-        case 'demandSpike':
-          message = '🚀 Market demand surged by 20%!';
-          break;
-      }
-      
-      notifications.push({
-        id: uuidv4(),
-        quarter: team.quarter,
-        type: 'event',
-        title: 'Market Event',
-        message,
-        timestamp: Date.now(),
-      });
+// Get all reports for a game
+app.get('/api/reports/:gameId', (req, res) => {
+  try {
+    const { gameId } = req.params;
+    
+    // First try saved reports
+    const savedReports = reportsRepository.getReports(gameId);
+    if (savedReports) {
+      return res.json({ success: true, ...savedReports });
     }
-  });
+    
+    // Otherwise generate from live game data
+    const game = gameRepository.getGame(gameId);
+    if (!game) {
+      return res.status(404).json({ success: false, error: 'Game not found' });
+    }
+    
+    const allTeams = gameRepository.getAllTeams(gameId);
+    if (allTeams.length === 0) {
+      return res.status(404).json({ success: false, error: 'No teams found' });
+    }
+    
+    const reports = generateAllTeamReports(allTeams);
+    const leaderboard = getLeaderboard(allTeams);
+    const winner = leaderboard.length > 0 
+      ? allTeams.find(t => t.teamId === leaderboard[0].teamId)?.companyName || '' 
+      : '';
+    
+    return res.json({
+      success: true,
+      gameId,
+      gameName: game.config?.gameName || `Game ${gameId}`,
+      endedAt: new Date().toISOString(),
+      totalTeams: reports.length,
+      winner,
+      reports,
+    });
+  } catch (error) {
+    console.error('Error getting reports:', error);
+    res.status(500).json({ error: 'Failed to get reports' });
+  }
+});
 
-  return notifications;
-}
+// Get single team report
+app.get('/api/reports/:gameId/:teamId', (req, res) => {
+  try {
+    const { gameId, teamId } = req.params;
+    
+    // First try saved
+    const savedReport = reportsRepository.getTeamReport(gameId, teamId);
+    if (savedReport) {
+      return res.json({ success: true, report: savedReport });
+    }
+    
+    // Otherwise generate from live game data
+    const allTeams = gameRepository.getAllTeams(gameId);
+    if (allTeams.length === 0) {
+      return res.status(404).json({ success: false, error: 'Game not found' });
+    }
+    
+    const reports = generateAllTeamReports(allTeams);
+    const report = reports.find(r => r.teamId === teamId);
+    
+    if (!report) {
+      return res.status(404).json({ success: false, error: 'Team not found' });
+    }
+    
+    return res.json({ success: true, report });
+  } catch (error) {
+    console.error('Error getting team report:', error);
+    res.status(500).json({ error: 'Failed to get report' });
+  }
+});
 
-const PORT = process.env.PORT || 3001;
-httpServer.listen(PORT, () => {
-  console.log(`\n🚀 Market Masters server running on port ${PORT}`);
-  console.log(`📊 Socket.IO ready for multiplayer connections\n`);
+// =============================================================================
+// START SERVER
+// =============================================================================
+
+server.listen(PORT, () => {
+  console.log(`🚀 Pitch Perfect server running on port ${PORT}`);
 });
